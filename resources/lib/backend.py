@@ -12,6 +12,29 @@ def log(msg, level=xbmc.LOGDEBUG):
     xbmc.log(f'[{ADDON_ID}] {msg}', level)
 
 
+def get_setting_string(key, default=''):
+    try:
+        return ADDON.getSettingString(key) or default
+    except (TypeError, AttributeError):
+        return ADDON.getSetting(key) or default
+
+
+def get_setting_bool(key, default=False):
+    try:
+        return ADDON.getSettingBool(key)
+    except (TypeError, AttributeError):
+        val = ADDON.getSetting(key)
+        return val.lower() in ('true', '1', 'yes') if val else default
+
+
+def get_setting_int(key, default=0):
+    try:
+        return ADDON.getSettingInt(key)
+    except (TypeError, AttributeError):
+        val = ADDON.getSetting(key)
+        return int(val) if val and val.isdigit() else default
+
+
 LIBRARY_TYPE_MOVIES = 1
 LIBRARY_TYPE_TVSHOWS = 2
 LIBRARY_TYPE_EPISODES = 4
@@ -43,7 +66,7 @@ class JellyfinLibraryBackend:
         return self._enabled
     
     def get_priority(self):
-        return int(ADDON.getSettingInt('backend_priority'))
+        return get_setting_int('backend_priority', 50)
     
     def initialize(self):
         if not self.client.connect():
@@ -65,7 +88,7 @@ class JellyfinLibraryBackend:
     def _load_libraries(self):
         self._libraries = self.client.get_libraries()
         
-        selected = ADDON.getSettingString('selected_libraries')
+        selected = get_setting_string('selected_libraries')
         if selected:
             selected_ids = set(selected.split(','))
             self._selected_libraries = [
@@ -77,10 +100,10 @@ class JellyfinLibraryBackend:
     
     def _update_supported_types(self):
         self._supported_types = 0
-        sync_movies = ADDON.getSettingBool('sync_movies')
-        sync_tvshows = ADDON.getSettingBool('sync_tvshows')
-        sync_music = ADDON.getSettingBool('sync_music')
-        sync_musicvideos = ADDON.getSettingBool('sync_musicvideos')
+        sync_movies = get_setting_bool('sync_movies', True)
+        sync_tvshows = get_setting_bool('sync_tvshows', True)
+        sync_music = get_setting_bool('sync_music', False)
+        sync_musicvideos = get_setting_bool('sync_musicvideos', False)
         
         for lib in self._selected_libraries:
             lib_type = lib.get('type', '').lower()

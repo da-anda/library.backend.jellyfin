@@ -131,6 +131,26 @@
                         <heading>30043</heading>
                     </control>
                 </setting>
+                <setting help="" id="server_name" label="30002" type="string">
+                    <level>0</level>
+                    <default></default>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string">
+                        <heading>30002</heading>
+                    </control>
+                </setting>
+                <setting help="" id="selected_libraries" label="30020" type="string">
+                    <level>0</level>
+                    <default></default>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string">
+                        <heading>30020</heading>
+                    </control>
+                </setting>
             </group>
         </category>
     </section>
