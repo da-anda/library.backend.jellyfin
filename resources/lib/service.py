@@ -12,11 +12,21 @@ def log(msg, level=xbmc.LOGDEBUG):
     xbmc.log(f'[{ADDON_ID}] {msg}', level)
 
 
+LIBRARY_TYPE_MOVIES = 1
+LIBRARY_TYPE_TVSHOWS = 2
+LIBRARY_TYPE_EPISODES = 4
+LIBRARY_TYPE_MUSICVIDEOS = 8
+LIBRARY_TYPE_MUSIC = 16
+LIBRARY_TYPE_ALBUMS = 32
+LIBRARY_TYPE_ARTISTS = 64
+
+
 class JellyfinService(xbmc.Monitor):
     def __init__(self):
         xbmc.Monitor.__init__(self)
         self.backend = None
         self._running = True
+        self._registered = False
         log('Service starting...')
     
     def run(self):
@@ -54,9 +64,10 @@ class JellyfinService(xbmc.Monitor):
                 supported_types,
                 priority
             )
+            self._registered = True
             log(f'Backend registered: {self.backend.get_name()} (types={supported_types}, priority={priority})')
-        except ImportError:
-            log('xbmclibrary module not available - running in standalone mode', xbmc.LOGWARNING)
+        except ImportError as e:
+            log(f'xbmclibrary module not available - running in standalone mode: {e}', xbmc.LOGWARNING)
         except Exception as e:
             log(f'Failed to register backend: {e}', xbmc.LOGERROR)
     
@@ -64,13 +75,16 @@ class JellyfinService(xbmc.Monitor):
         if self.backend:
             self.backend.deinitialize()
         
-        try:
-            import xbmclibrary
-            xbmclibrary.unregister_backend('jellyfin')
-        except ImportError:
-            pass
-        except Exception as e:
-            log(f'Failed to unregister backend: {e}', xbmc.LOGERROR)
+        if self._registered:
+            try:
+                import xbmclibrary
+                xbmclibrary.unregister_backend('jellyfin')
+            except ImportError:
+                pass
+            except Exception as e:
+                log(f'Failed to unregister backend: {e}', xbmc.LOGERROR)
+        
+        self._registered = False
     
     def onSettingsChanged(self):
         log('Settings changed, reconnecting...')
@@ -128,7 +142,7 @@ class JellyfinService(xbmc.Monitor):
         
         if selected is not None:
             selected_ids = [libraries[i]['id'] for i in selected]
-            ADDON.setSetting('selected_libraries', ','.join(selected_ids))
+            ADDON.setSettingString('selected_libraries', ','.join(selected_ids))
             log(f'Selected libraries: {selected_ids}')
             
             self.backend._load_libraries()
@@ -156,9 +170,9 @@ def show_server_setup():
         return False
     
     server_name = info.get('ServerName', address)
-    ADDON.setSetting('server_address', address)
-    ADDON.setSetting('server_name', server_name)
-    ADDON.setSetting('use_https', str(use_https).lower())
+    ADDON.setSettingString('server_address', address)
+    ADDON.setSettingString('server_name', server_name)
+    ADDON.setSettingBool('use_https', use_https)
     
     username = dialog.input('Username', type=xbmcgui.INPUT_ALPHANUM)
     if not username:
@@ -166,8 +180,8 @@ def show_server_setup():
     
     password = dialog.input('Password', type=xbmcgui.INPUT_ALPHANUM, option=xbmcgui.ALPHANUM_HIDE_INPUT)
     
-    ADDON.setSetting('username', username)
-    ADDON.setSetting('password', password)
+    ADDON.setSettingString('username', username)
+    ADDON.setSettingString('password', password)
     
     if client.authenticate(username, password):
         dialog.ok('Success', f'Connected to {server_name}')
@@ -178,7 +192,7 @@ def show_server_setup():
 
 
 if __name__ == '__main__':
-    server_address = ADDON.getSetting('server_address')
+    server_address = ADDON.getSettingString('server_address')
     
     if not server_address:
         show_server_setup()

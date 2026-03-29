@@ -1,0 +1,137 @@
+<?xml version="1.0" ?>
+<settings version="1">
+    <section id="library.backend.jellyfin">
+        <category help="" id="connection" label="30000">
+            <group id="1">
+                <setting help="" id="server_address" label="30001" type="string">
+                    <level>0</level>
+                    <default></default>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string">
+                        <heading>30001</heading>
+                    </control>
+                </setting>
+                <setting help="" id="use_https" label="30005" type="boolean">
+                    <level>0</level>
+                    <default>false</default>
+                    <control type="toggle"/>
+                </setting>
+                <setting help="" id="verify_ssl" label="30006" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle"/>
+                    <dependencies>
+                        <dependency type="visible" setting="use_https" operator="is">true</dependency>
+                    </dependencies>
+                </setting>
+                <setting help="" id="username" label="30003" type="string">
+                    <level>0</level>
+                    <default></default>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string">
+                        <heading>30003</heading>
+                    </control>
+                </setting>
+                <setting help="" id="password" label="30004" type="string">
+                    <level>0</level>
+                    <default></default>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string">
+                        <heading>30004</heading>
+                        <hidden>true</hidden>
+                    </control>
+                </setting>
+                <setting help="" id="connect_timeout" label="30007" type="integer">
+                    <level>0</level>
+                    <default>10</default>
+                    <constraints>
+                        <minimum>5</minimum>
+                        <maximum>60</maximum>
+                        <step>5</step>
+                    </constraints>
+                    <control type="slider" format="integer">
+                        <popup>false</popup>
+                        <formatlabel>14045</formatlabel>
+                    </control>
+                </setting>
+            </group>
+        </category>
+        <category help="" id="libraries" label="30010">
+            <group id="1">
+                <setting help="" id="sync_movies" label="30011" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle"/>
+                </setting>
+                <setting help="" id="sync_tvshows" label="30012" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle"/>
+                </setting>
+                <setting help="" id="sync_music" label="30013" type="boolean">
+                    <level>0</level>
+                    <default>false</default>
+                    <control type="toggle"/>
+                </setting>
+                <setting help="" id="sync_musicvideos" label="30014" type="boolean">
+                    <level>0</level>
+                    <default>false</default>
+                    <control type="toggle"/>
+                </setting>
+                <setting help="" id="backend_priority" label="30030" type="integer">
+                    <level>0</level>
+                    <default>50</default>
+                    <constraints>
+                        <minimum>0</minimum>
+                        <maximum>100</maximum>
+                        <step>10</step>
+                    </constraints>
+                    <control type="slider" format="integer">
+                        <popup>false</popup>
+                    </control>
+                </setting>
+            </group>
+        </category>
+        <category help="" id="advanced" label="30040">
+            <group id="1">
+                <setting help="" id="device_id" label="30041" type="string">
+                    <level>0</level>
+                    <default></default>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string">
+                        <heading>30041</heading>
+                    </control>
+                </setting>
+                <setting help="" id="access_token" label="30042" type="string">
+                    <level>0</level>
+                    <default></default>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string">
+                        <heading>30042</heading>
+                        <hidden>true</hidden>
+                    </control>
+                </setting>
+                <setting help="" id="user_id" label="30043" type="string">
+                    <level>0</level>
+                    <default></default>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string">
+                        <heading>30043</heading>
+                    </control>
+                </setting>
+            </group>
+        </category>
+    </section>
+</settings>
