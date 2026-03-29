@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="library.backend.jellyfin" name="Jellyfin Library Backend" version="1.0.0" provider-name="Team Kodi">
+  <requires>
+    <import addon="xbmc.python" version="3.0.0"/>
+    <import addon="script.module.requests" version="2.22.0"/>
+  </requires>
+  <extension point="xbmc.service" library="resources/lib/service.py"/>
+  <extension point="xbmc.addon.metadata">
+    <assets>
+      <icon>icon.png</icon>
+    </assets>
+    <platform>all</platform>
+    <license>GPL-2.0-or-later</license>
+    <forum>https://forum.kodi.tv</forum>
+    <website>https://jellyfin.org</website>
+    <source>https://github.com/jellyfin/jellyfin-kodi</source>
+    <summary lang="en_GB">Integrate Jellyfin media library into Kodi</summary>
+    <description lang="en_GB">This add-on provides a library backend that connects to a Jellyfin server, allowing you to browse and play your Jellyfin media library directly within Kodi's native library interface.</description>
+    <disclaimer lang="en_GB">Requires a running Jellyfin server. This add-on connects to your Jellyfin server using the configured credentials.</disclaimer>
+  </extension>
+</addon>

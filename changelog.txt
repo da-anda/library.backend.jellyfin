@@ -1,0 +1,7 @@
+1.0.0
+- Initial release
+- Connect to Jellyfin server with configurable credentials
+- Select which Jellyfin libraries to integrate
+- Support for Movies, TV Shows, Music, and Music Videos
+- Library backend registration with Kodi's Library Manager
+- Configurable backend priority

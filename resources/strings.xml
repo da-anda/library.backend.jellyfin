@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<strings>
+    <string id="30001">Server Address</string>
+    <string id="30002">Server Name</string>
+    <string id="30003">Username</string>
+    <string id="30004">Password</string>
+    <string id="30005">Use HTTPS</string>
+    <string id="30006">Verify SSL Certificate</string>
+    <string id="30007">Connection Timeout (seconds)</string>
+    
+    <string id="30010">Libraries</string>
+    <string id="30011">Sync Movies</string>
+    <string id="30012">Sync TV Shows</string>
+    <string id="30013">Sync Music</string>
+    <string id="30014">Sync Music Videos</string>
+    
+    <string id="30020">Selected Libraries</string>
+    
+    <string id="30030">Backend Priority</string>
+    
+    <string id="30040">Advanced</string>
+    <string id="30041">Device ID</string>
+    <string id="30042">Access Token</string>
+    <string id="30043">User ID</string>
+    
+    <string id="30100">Connect</string>
+    <string id="30101">Refresh Libraries</string>
+    <string id="30102">Select Libraries</string>
+    <string id="30103">Disconnect</string>
+    
+    <string id="30200">Error</string>
+    <string id="30201">Not connected to Jellyfin server</string>
+    <string id="30202">Could not connect to server</string>
+    <string id="30203">Authentication failed</string>
+    <string id="30204">Connected to</string>
+    <string id="30205">No libraries found on Jellyfin server</string>
+    <string id="30206">Select Libraries to Sync</string>
+</strings>
