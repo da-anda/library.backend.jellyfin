@@ -3,9 +3,14 @@ import xbmcaddon
 import xbmcgui
 import json
 import sys
+import os
 
 ADDON = xbmcaddon.Addon()
 ADDON_ID = ADDON.getAddonInfo('id')
+
+_lib_path = os.path.join(ADDON.getAddonInfo('path'), 'resources', 'lib')
+if _lib_path not in sys.path:
+    sys.path.insert(0, _lib_path)
 
 
 def log(msg, level=xbmc.LOGDEBUG):
@@ -40,7 +45,7 @@ class JellyfinService(xbmc.Monitor):
         log('Service stopped')
     
     def _register_backend(self):
-        from .backend import JellyfinLibraryBackend
+        from backend import JellyfinLibraryBackend
         
         self.backend = JellyfinLibraryBackend()
         
@@ -158,7 +163,7 @@ def show_server_setup():
     
     use_https = dialog.yesno('Connection', 'Use HTTPS?')
     
-    from .jellyfin.client import JellyfinClient
+    from jellyfin.client import JellyfinClient
     client = JellyfinClient()
     
     server = f'{"https" if use_https else "http"}://{address}'

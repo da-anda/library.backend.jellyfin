@@ -4,7 +4,10 @@ import xbmcgui
 import json
 import time
 import uuid
-from urllib.parse import quote
+import ssl
+import urllib.request
+import urllib.error
+from urllib.parse import quote, urlencode
 
 ADDON = xbmcaddon.Addon()
 ADDON_ID = ADDON.getAddonInfo('id')
@@ -39,17 +42,9 @@ class JellyfinClient:
         self.device_name = 'Kodi'
         self.client_name = 'Jellyfin Library Backend'
         self.client_version = '1.0.0'
-        self._session = None
         self._connected = False
+        self._timeout = 10
         
-    @property
-    def session(self):
-        if self._session is None:
-            import requests
-            self._session = requests.Session()
-            self._session.verify = ADDON.getSettingBool('verify_ssl')
-        return self._session
-    
     def get_server_url(self):
         server = get_setting('server_address')
         if not server:
@@ -77,28 +72,43 @@ class JellyfinClient:
             self.server = self.get_server_url()
         if not self.server:
             return None
-            
+        
         url = f'{self.server}/{path}'
         timeout = timeout or int(get_setting('connect_timeout', 10))
         
+        if params:
+            url = f'{url}?{urlencode(params)}'
+        
         try:
-            response = self.session.request(
-                method,
-                url,
-                headers=self.get_headers(),
-                params=params,
-                json=data,
-                timeout=timeout
-            )
-            log(f'{method} {path}: {response.status_code}')
-            if response.status_code == 200:
-                return response.json()
-            elif response.status_code == 401:
+            req = urllib.request.Request(url, method=method)
+            for key, value in self.get_headers().items():
+                req.add_header(key, value)
+            
+            body = None
+            if data:
+                body = json.dumps(data).encode('utf-8')
+            
+            verify_ssl = ADDON.getSettingBool('verify_ssl')
+            ctx = None
+            if not verify_ssl:
+                ctx = ssl.create_default_context()
+                ctx.check_hostname = False
+                ctx.verify_mode = ssl.CERT_NONE
+            
+            with urllib.request.urlopen(req, body, timeout=timeout, context=ctx) as response:
+                log(f'{method} {path}: {response.status}')
+                if response.status == 200:
+                    return json.loads(response.read().decode('utf-8'))
+                return None
+                
+        except urllib.error.HTTPError as e:
+            log(f'{method} {path}: {e.code}', xbmc.LOGERROR)
+            if e.code == 401:
                 log('Authentication failed', xbmc.LOGERROR)
-                return None
-            else:
-                log(f'Request failed: {response.status_code} - {response.text}', xbmc.LOGERROR)
-                return None
+            return None
+        except urllib.error.URLError as e:
+            log(f'Connection error: {e.reason}', xbmc.LOGERROR)
+            return None
         except Exception as e:
             log(f'Request error: {e}', xbmc.LOGERROR)
             return None
@@ -194,7 +204,7 @@ class JellyfinClient:
     def get_items(self, parent_id=None, item_type=None, limit=None, offset=None, sort_by=None, sort_order=None, filters=None):
         params = {
             'UserId': self.user_id,
-            'Recursive': True,
+            'Recursive': 'true',
             'Fields': 'Path,Genres,Studios,People,Overview,Taglines,ProviderIds,MediaSources,ProductionYear,RunTimeTicks,DateCreated,CommunityRating,OfficialRating'
         }
         
@@ -203,9 +213,9 @@ class JellyfinClient:
         if item_type:
             params['IncludeItemTypes'] = item_type
         if limit:
-            params['Limit'] = limit
+            params['Limit'] = str(limit)
         if offset:
-            params['StartIndex'] = offset
+            params['StartIndex'] = str(offset)
         if sort_by:
             params['SortBy'] = sort_by
         if sort_order:
@@ -257,9 +267,9 @@ class JellyfinClient:
         if season_id:
             params['SeasonId'] = season_id
         if limit:
-            params['Limit'] = limit
+            params['Limit'] = str(limit)
         if offset:
-            params['StartIndex'] = offset
+            params['StartIndex'] = str(offset)
             
         result = self.get('Shows/Episodes', params=params)
         return result if result else {'Items': [], 'TotalRecordCount': 0}
@@ -289,9 +299,9 @@ class JellyfinClient:
         if artist_id:
             params['ArtistId'] = artist_id
         if limit:
-            params['Limit'] = limit
+            params['Limit'] = str(limit)
         if offset:
-            params['StartIndex'] = offset
+            params['StartIndex'] = str(offset)
             
         return self.get_items(item_type='Audio', **params)
     
@@ -306,7 +316,7 @@ class JellyfinClient:
     def get_recently_added(self, item_type=None, limit=20, parent_id=None):
         params = {
             'UserId': self.user_id,
-            'Limit': limit,
+            'Limit': str(limit),
             'Fields': 'Path,Genres,Studios,People,Overview,ProviderIds,MediaSources,ProductionYear'
         }
         if item_type:
@@ -357,8 +367,8 @@ class JellyfinClient:
         params = {
             'UserId': self.user_id,
             'SearchTerm': query,
-            'Limit': limit,
-            'Recursive': True,
+            'Limit': str(limit),
+            'Recursive': 'true',
             'Fields': 'Path,Genres,Studios,People,Overview,ProviderIds,ProductionYear'
         }
         if item_types:

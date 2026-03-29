@@ -23,7 +23,7 @@ LIBRARY_TYPE_ARTISTS = 64
 
 class JellyfinLibraryBackend:
     def __init__(self):
-        from .jellyfin.client import JellyfinClient
+        from jellyfin.client import JellyfinClient
         self.client = JellyfinClient()
         self._enabled = False
         self._libraries = []
