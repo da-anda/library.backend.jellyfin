@@ -1,8 +1,6 @@
 import xbmc
 import xbmcaddon
-import xbmcgui
 import json
-import time
 import uuid
 import ssl
 import urllib.request
@@ -98,7 +96,16 @@ class JellyfinClient:
             with urllib.request.urlopen(req, body, timeout=timeout, context=ctx) as response:
                 log(f'{method} {path}: {response.status}')
                 if response.status == 200:
-                    return json.loads(response.read().decode('utf-8'))
+                    result = json.loads(response.read().decode('utf-8'))
+                    if isinstance(result, dict):
+                        log(f'{method} {path} response: keys={list(result.keys())}')
+                        if 'Items' in result:
+                            log(f'{method} {path} response: Items count={len(result.get("Items", []))}')
+                    elif isinstance(result, list):
+                        log(f'{method} {path} response: list with {len(result)} items')
+                    else:
+                        log(f'{method} {path} response: {type(result).__name__}')
+                    return result
                 return None
                 
         except urllib.error.HTTPError as e:
@@ -186,9 +193,17 @@ class JellyfinClient:
     
     def get_views(self):
         if not self.user_id:
+            log("get_views: no user_id", xbmc.LOGWARNING)
             return []
         result = self.get(f'Users/{self.user_id}/Views')
-        return result.get('Items', []) if result else []
+        if result:
+            items = result.get('Items', [])
+            log(f"get_views: got {len(items)} items")
+            for item in items:
+                log(f"  View: Id={item.get('Id')}, Name={item.get('Name')}, CollectionType={item.get('CollectionType')}")
+            return items
+        log("get_views: result was None", xbmc.LOGWARNING)
+        return []
     
     def get_libraries(self):
         views = self.get_views()
@@ -223,7 +238,16 @@ class JellyfinClient:
         if filters:
             params.update(filters)
         
+        log(f"get_items: params={params}")
         result = self.get('Items', params=params)
+        
+        if result:
+            items = result.get('Items', [])
+            total = result.get('TotalRecordCount', 0)
+            log(f"get_items: Got {len(items)} items (TotalRecordCount={total})")
+        else:
+            log("get_items: No result returned", xbmc.LOGWARNING)
+            
         return result if result else {'Items': [], 'TotalRecordCount': 0}
     
     def get_item(self, item_id):

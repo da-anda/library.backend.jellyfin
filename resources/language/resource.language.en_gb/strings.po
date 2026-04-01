@@ -147,3 +147,11 @@ msgstr ""
 msgctxt "#30206"
 msgid "Select Libraries to Sync"
 msgstr ""
+
+msgctxt "#30207"
+msgid "Selected {0} libraries"
+msgstr ""
+
+msgctxt "#30208"
+msgid "All Libraries"
+msgstr ""

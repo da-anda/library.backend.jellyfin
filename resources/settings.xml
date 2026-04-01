@@ -64,6 +64,17 @@
         </category>
         <category help="" id="libraries" label="30010">
             <group id="1">
+                <setting help="" id="select_libraries_action" label="30102" type="action">
+                    <level>0</level>
+                    <default></default>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="button" format="action">
+                        <close>true</close>
+                    </control>
+                    <data>RunScript(library.backend.jellyfin,select_libraries)</data>
+                </setting>
                 <setting help="" id="sync_movies" label="30011" type="boolean">
                     <level>0</level>
                     <default>true</default>
@@ -141,8 +152,8 @@
                         <heading>30002</heading>
                     </control>
                 </setting>
-                <setting help="" id="selected_libraries" label="30020" type="string">
-                    <level>0</level>
+                <setting help="" id="selected_libraries" type="string">
+                    <level>2</level>
                     <default></default>
                     <constraints>
                         <allowempty>true</allowempty>
