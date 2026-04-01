@@ -1,9 +1,5 @@
 import xbmc
 import xbmcaddon
-import xbmcvfs
-import json
-import os
-import threading
 
 ADDON = xbmcaddon.Addon()
 ADDON_ID = ADDON.getAddonInfo("id")
@@ -56,12 +52,6 @@ class JellyfinLibraryBackend:
         self._libraries = []
         self._selected_libraries = []
         self._supported_types = 0
-        self._cache = {"movies": None, "tvshows": None, "episodes": {}}
-        self._cache_lock = threading.Lock()
-        self._cache_dir = os.path.join(
-            xbmcvfs.translatePath("special://profile/"),
-            "addon_data", ADDON_ID, "cache"
-        )
 
     def get_identifier(self):
         return "jellyfin"
@@ -91,7 +81,6 @@ class JellyfinLibraryBackend:
             return False
         
         self._enabled = True
-        self._load_cache_from_disk()
         
         global _backend_instance
         _backend_instance = self
@@ -108,46 +97,6 @@ class JellyfinLibraryBackend:
         
         global _backend_instance
         _backend_instance = None
-
-    def _get_cache_path(self, key):
-        return os.path.join(self._cache_dir, f"{key}.json")
-
-    def _load_cache_from_disk(self):
-        try:
-            if self.has_content_type(LIBRARY_TYPE_MOVIES):
-                cached = self._load_from_disk("movies")
-                if cached:
-                    with self._cache_lock:
-                        self._cache["movies"] = cached
-                    log(f"Loaded {len(cached)} movies from disk cache")
-            
-            if self.has_content_type(LIBRARY_TYPE_TVSHOWS):
-                cached = self._load_from_disk("tvshows")
-                if cached:
-                    with self._cache_lock:
-                        self._cache["tvshows"] = cached
-                    log(f"Loaded {len(cached)} tvshows from disk cache")
-        except Exception as e:
-            log(f"Failed to load disk cache: {e}", xbmc.LOGWARNING)
-
-    def _load_from_disk(self, key):
-        try:
-            cache_path = self._get_cache_path(key)
-            if xbmcvfs.exists(cache_path):
-                with open(cache_path, "r") as f:
-                    return json.load(f)
-        except Exception as e:
-            log(f"Failed to load {key} from disk: {e}", xbmc.LOGWARNING)
-        return None
-
-    def _save_to_disk(self, key, data):
-        try:
-            os.makedirs(self._cache_dir, exist_ok=True)
-            cache_path = self._get_cache_path(key)
-            with open(cache_path, "w") as f:
-                json.dump(data, f)
-        except Exception as e:
-            log(f"Failed to save {key} to disk: {e}", xbmc.LOGWARNING)
 
     def _add_stream_info(self, tag, item):
         media_sources = item.get("MediaSources", [])
@@ -375,10 +324,6 @@ class JellyfinLibraryBackend:
         if not self.has_content_type(LIBRARY_TYPE_MOVIES):
             return []
         
-        with self._cache_lock:
-            if self._cache["movies"] is not None:
-                return self._cache["movies"]
-        
         library_ids = self._get_library_ids_for_type(LIBRARY_TYPE_MOVIES)
         if not library_ids:
             return []
@@ -389,19 +334,11 @@ class JellyfinLibraryBackend:
             if result:
                 all_items.extend(result.get("Items", []))
         
-        with self._cache_lock:
-            self._cache["movies"] = all_items
-        self._save_to_disk("movies", all_items)
-        
         return all_items
 
     def get_tv_shows(self, limit=0, offset=0):
         if not self.has_content_type(LIBRARY_TYPE_TVSHOWS):
             return []
-        
-        with self._cache_lock:
-            if self._cache["tvshows"] is not None:
-                return self._cache["tvshows"]
         
         library_ids = self._get_library_ids_for_type(LIBRARY_TYPE_TVSHOWS)
         if not library_ids:
@@ -412,10 +349,6 @@ class JellyfinLibraryBackend:
             result = self.client.get_tv_shows(parent_id=lib_id, limit=limit, offset=offset)
             if result:
                 all_items.extend(result.get("Items", []))
-        
-        with self._cache_lock:
-            self._cache["tvshows"] = all_items
-        self._save_to_disk("tvshows", all_items)
         
         return all_items
 

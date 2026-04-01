@@ -77,6 +77,8 @@ class JellyfinClient:
         if params:
             url = f'{url}?{urlencode(params)}'
         
+        log(f'Request URL: {method} {url}')
+        
         try:
             req = urllib.request.Request(url, method=method)
             for key, value in self.get_headers().items():
