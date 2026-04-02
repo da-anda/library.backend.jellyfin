@@ -7,24 +7,24 @@ import urllib.request
 import urllib.error
 from urllib.parse import quote, urlencode
 
-ADDON = xbmcaddon.Addon()
-ADDON_ID = ADDON.getAddonInfo('id')
+ADDON_ID = xbmcaddon.Addon().getAddonInfo('id')
 
 
 def get_device_id():
-    device_id = ADDON.getSetting('device_id')
+    addon = xbmcaddon.Addon()
+    device_id = addon.getSetting('device_id')
     if not device_id:
         device_id = str(uuid.uuid4())
-        ADDON.setSetting('device_id', device_id)
+        addon.setSetting('device_id', device_id)
     return device_id
 
 
 def get_setting(key, default=None):
-    return ADDON.getSetting(key) or default
+    return xbmcaddon.Addon().getSetting(key) or default
 
 
 def set_setting(key, value):
-    ADDON.setSetting(key, value)
+    xbmcaddon.Addon().setSetting(key, value)
 
 
 def log(msg, level=xbmc.LOGDEBUG):
@@ -47,7 +47,7 @@ class JellyfinClient:
         server = get_setting('server_address')
         if not server:
             return None
-        use_https = ADDON.getSettingBool('use_https')
+        use_https = xbmcaddon.Addon().getSettingBool('use_https')
         scheme = 'https' if use_https else 'http'
         server = server.rstrip('/')
         if not server.startswith(('http://', 'https://')):
@@ -88,7 +88,7 @@ class JellyfinClient:
             if data:
                 body = json.dumps(data).encode('utf-8')
             
-            verify_ssl = ADDON.getSettingBool('verify_ssl')
+            verify_ssl = xbmcaddon.Addon().getSettingBool('verify_ssl')
             ctx = None
             if not verify_ssl:
                 ctx = ssl.create_default_context()
@@ -168,17 +168,22 @@ class JellyfinClient:
     def connect(self):
         self.server = self.get_server_url()
         if not self.server:
+            log('connect: No server URL configured', xbmc.LOGERROR)
             return False
             
         self.token = get_setting('access_token')
         self.user_id = get_setting('user_id')
         
+        log(f'connect: server={self.server}, has_token={bool(self.token)}, has_user_id={bool(self.user_id)}')
+        
         if self.token and self.user_id:
             result = self.get('System/Info')
             if result:
                 self._connected = True
-                log(f'Connected to {self.server}')
+                log(f'Connected to {self.server} using stored credentials')
                 return True
+            else:
+                log('System/Info check failed, re-authenticating...', xbmc.LOGWARNING)
         
         return self.authenticate()
     
@@ -257,88 +262,6 @@ class JellyfinClient:
             return None
         return self.get(f'Users/{self.user_id}/Items/{item_id}')
     
-    def get_movie(self, item_id):
-        return self.get_item(item_id)
-    
-    def get_movies(self, parent_id=None, limit=None, offset=None, sort_by='SortName', sort_order='Ascending'):
-        return self.get_items(
-            parent_id=parent_id,
-            item_type='Movie',
-            limit=limit,
-            offset=offset,
-            sort_by=sort_by,
-            sort_order=sort_order
-        )
-    
-    def get_tv_shows(self, parent_id=None, limit=None, offset=None, sort_by='SortName', sort_order='Ascending'):
-        return self.get_items(
-            parent_id=parent_id,
-            item_type='Series',
-            limit=limit,
-            offset=offset,
-            sort_by=sort_by,
-            sort_order=sort_order
-        )
-    
-    def get_seasons(self, series_id):
-        if not self.user_id:
-            return []
-        result = self.get(f'Shows/{series_id}/Seasons', params={'UserId': self.user_id})
-        return result.get('Items', []) if result else []
-    
-    def get_episodes(self, series_id=None, season_id=None, limit=None, offset=None):
-        params = {'UserId': self.user_id}
-        if series_id:
-            params['SeriesId'] = series_id
-        if season_id:
-            params['SeasonId'] = season_id
-        if limit:
-            params['Limit'] = str(limit)
-        if offset:
-            params['StartIndex'] = str(offset)
-            
-        result = self.get('Shows/Episodes', params=params)
-        return result if result else {'Items': [], 'TotalRecordCount': 0}
-    
-    def get_music_artists(self, parent_id=None, limit=None, offset=None):
-        return self.get_items(
-            parent_id=parent_id,
-            item_type='MusicArtist',
-            limit=limit,
-            offset=offset
-        )
-    
-    def get_music_albums(self, parent_id=None, limit=None, offset=None):
-        return self.get_items(
-            parent_id=parent_id,
-            item_type='MusicAlbum',
-            limit=limit,
-            offset=offset
-        )
-    
-    def get_songs(self, parent_id=None, album_id=None, artist_id=None, limit=None, offset=None):
-        params = {}
-        if parent_id:
-            params['ParentId'] = parent_id
-        if album_id:
-            params['AlbumId'] = album_id
-        if artist_id:
-            params['ArtistId'] = artist_id
-        if limit:
-            params['Limit'] = str(limit)
-        if offset:
-            params['StartIndex'] = str(offset)
-            
-        return self.get_items(item_type='Audio', **params)
-    
-    def get_music_videos(self, parent_id=None, limit=None, offset=None):
-        return self.get_items(
-            parent_id=parent_id,
-            item_type='MusicVideo',
-            limit=limit,
-            offset=offset
-        )
-    
     def get_recently_added(self, item_type=None, limit=20, parent_id=None):
         params = {
             'UserId': self.user_id,
@@ -352,13 +275,6 @@ class JellyfinClient:
             
         result = self.get(f'Users/{self.user_id}/Items/Latest', params=params)
         return result if result else []
-    
-    def get_genres(self, parent_id=None):
-        params = {'UserId': self.user_id}
-        if parent_id:
-            params['ParentId'] = parent_id
-        result = self.get('Genres', params=params)
-        return result.get('Items', []) if result else []
     
     def get_play_url(self, item_id, media_source_id=None):
         if not self.server or not self.user_id:

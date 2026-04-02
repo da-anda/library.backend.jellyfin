@@ -1,8 +1,15 @@
 import xbmc
 import xbmcaddon
 
-ADDON = xbmcaddon.Addon()
-ADDON_ID = ADDON.getAddonInfo("id")
+ADDON_ID = xbmcaddon.Addon().getAddonInfo("id")
+
+LIBRARY_TYPE_MOVIES = 1
+LIBRARY_TYPE_TVSHOWS = 2
+LIBRARY_TYPE_EPISODES = 4
+LIBRARY_TYPE_MUSICVIDEOS = 8
+LIBRARY_TYPE_MUSIC = 16
+LIBRARY_TYPE_ALBUMS = 32
+LIBRARY_TYPE_ARTISTS = 64
 
 _backend_instance = None
 
@@ -17,32 +24,29 @@ def log(msg, level=xbmc.LOGDEBUG):
 
 
 def get_setting_string(key, default=""):
+    addon = xbmcaddon.Addon()
     try:
-        return ADDON.getSettingString(key) or default
+        return addon.getSettingString(key) or default
     except (TypeError, AttributeError):
-        return ADDON.getSetting(key) or default
+        return addon.getSetting(key) or default
 
 
 def get_setting_bool(key, default=False):
+    addon = xbmcaddon.Addon()
     try:
-        return ADDON.getSettingBool(key)
+        return addon.getSettingBool(key)
     except (TypeError, AttributeError):
-        val = ADDON.getSetting(key)
+        val = addon.getSetting(key)
         return val.lower() in ("true", "1", "yes") if val else default
 
 
 def get_setting_int(key, default=0):
+    addon = xbmcaddon.Addon()
     try:
-        return ADDON.getSettingInt(key)
+        return addon.getSettingInt(key)
     except (TypeError, AttributeError):
-        val = ADDON.getSetting(key)
+        val = addon.getSetting(key)
         return int(val) if val and val.isdigit() else default
-
-
-LIBRARY_TYPE_MOVIES = 1
-LIBRARY_TYPE_TVSHOWS = 2
-LIBRARY_TYPE_EPISODES = 4
-
 
 class JellyfinLibraryBackend:
     def __init__(self):
@@ -69,6 +73,7 @@ class JellyfinLibraryBackend:
         return get_setting_int("backend_priority", 50)
 
     def initialize(self):
+        log("initialize: Starting...")
         if not self.client.connect():
             log("Failed to connect to Jellyfin server", xbmc.LOGERROR)
             return False
@@ -78,6 +83,8 @@ class JellyfinLibraryBackend:
             self._update_supported_types()
         except Exception as e:
             log(f"Failed to load libraries: {e}", xbmc.LOGERROR)
+            import traceback
+            log(traceback.format_exc(), xbmc.LOGERROR)
             return False
         
         self._enabled = True
@@ -301,6 +308,8 @@ class JellyfinLibraryBackend:
         self._supported_types = 0
         sync_movies = get_setting_bool("sync_movies", True)
         sync_tvshows = get_setting_bool("sync_tvshows", True)
+        sync_music = get_setting_bool('sync_music', False)
+        sync_musicvideos = get_setting_bool('sync_musicvideos', False)
 
         for lib in self._selected_libraries:
             lib_type = lib.get("type", "").lower()
@@ -308,6 +317,10 @@ class JellyfinLibraryBackend:
                 self._supported_types |= LIBRARY_TYPE_MOVIES
             elif lib_type == "tvshows" and sync_tvshows:
                 self._supported_types |= LIBRARY_TYPE_TVSHOWS | LIBRARY_TYPE_EPISODES
+            elif lib_type == "music" and sync_music:
+                self._supported_types |= LIBRARY_TYPE_MUSIC | LIBRARY_TYPE_ALBUMS | LIBRARY_TYPE_ARTISTS
+            elif lib_type == "musicvideos" and sync_musicvideos:
+                self._supported_types |= LIBRARY_TYPE_MUSICVIDEOS
 
     def has_content_type(self, content_type):
         return (self._supported_types & content_type) != 0
@@ -316,11 +329,16 @@ class JellyfinLibraryBackend:
         type_map = {
             LIBRARY_TYPE_MOVIES: ["movies"],
             LIBRARY_TYPE_TVSHOWS: ["tvshows"],
+            LIBRARY_TYPE_EPISODES: ['tvshows'],
+            LIBRARY_TYPE_MUSIC: ['music'],
+            LIBRARY_TYPE_ALBUMS: ['music'],
+            LIBRARY_TYPE_ARTISTS: ['music'],
+            LIBRARY_TYPE_MUSICVIDEOS: ['musicvideos']
         }
         types_lower = [t.lower() for t in type_map.get(content_type, [])]
         return [lib["id"] for lib in self._selected_libraries if lib.get("type", "").lower() in types_lower]
 
-    def get_movies(self, limit=0, offset=0):
+    def get_movies(self, limit=0, offset=0, sort_by='SortName', sort_order='Ascending'):
         if not self.has_content_type(LIBRARY_TYPE_MOVIES):
             return []
         
@@ -330,13 +348,20 @@ class JellyfinLibraryBackend:
         
         all_items = []
         for lib_id in library_ids:
-            result = self.client.get_movies(parent_id=lib_id, limit=limit, offset=offset)
+            result = self.client.get_items(
+                parent_id=lib_id,
+                item_type='Movie',
+                limit=limit,
+                offset=offset,
+                sort_by=sort_by,
+                sort_order=sort_order
+            )
             if result:
                 all_items.extend(result.get("Items", []))
         
         return all_items
 
-    def get_tv_shows(self, limit=0, offset=0):
+    def get_tv_shows(self, limit=0, offset=0, sort_by='SortName', sort_order='Ascending'):
         if not self.has_content_type(LIBRARY_TYPE_TVSHOWS):
             return []
         
@@ -346,18 +371,118 @@ class JellyfinLibraryBackend:
         
         all_items = []
         for lib_id in library_ids:
-            result = self.client.get_tv_shows(parent_id=lib_id, limit=limit, offset=offset)
+            result = self.client.get_items(
+                parent_id=lib_id,
+                item_type='Series',
+                limit=limit,
+                offset=offset,
+                sort_by=sort_by,
+                sort_order=sort_order
+            )
             if result:
                 all_items.extend(result.get("Items", []))
         
         return all_items
 
     def get_seasons(self, tvshow_id):
-        return self.client.get_seasons(tvshow_id)
+        if not self.has_content_type(LIBRARY_TYPE_TVSHOWS):
+            return []
 
-    def get_episodes(self, tvshow_id=None, season_id=None, limit=0, offset=0):
+        result = self.client.get(f'Shows/{tvshow_id}/Seasons', params={'UserId': self.user_id})
+        return result.get('Items', []) if result else []
+
+    def get_episodes(self, tvshow_id=None, season_id=None, limit=None, offset=None):
         if not self.has_content_type(LIBRARY_TYPE_EPISODES):
             return []
         
-        result = self.client.get_episodes(series_id=tvshow_id, season_id=season_id, limit=limit, offset=offset)
-        return result.get("Items", [])
+        params = {'UserId': self.user_id}
+        if tvshow_id:
+            params['SeriesId'] = tvshow_id
+        if season_id:
+            params['SeasonId'] = season_id
+        if limit:
+            params['Limit'] = str(limit)
+        if offset:
+            params['StartIndex'] = str(offset)
+            
+        result = self.client.get('Shows/Episodes', params=params)
+        return result.get('Items', []) if result else []     
+
+    def get_music_artists(self, parent_id=None, limit=None, offset=None):
+        return self.client.get_items(
+            parent_id=parent_id,
+            item_type='MusicArtist',
+            limit=limit,
+            offset=offset
+        )
+    
+    def get_music_albums(self, parent_id=None, limit=None, offset=None):
+        return self.client.get_items(
+            parent_id=parent_id,
+            item_type='MusicAlbum',
+            limit=limit,
+            offset=offset
+        )
+
+    def get_songs(self, parent_id=None, album_id=None, artist_id=None, limit=None, offset=None):
+        params = {}
+        if parent_id:
+            params['ParentId'] = parent_id
+        if album_id:
+            params['AlbumId'] = album_id
+        if artist_id:
+            params['ArtistId'] = artist_id
+        if limit:
+            params['Limit'] = str(limit)
+        if offset:
+            params['StartIndex'] = str(offset)
+            
+        return self.client.get_items(item_type='Audio', **params)
+
+    def get_genres(self, parent_id=None):
+        params = {'UserId': self.user_id}
+        if parent_id:
+            params['ParentId'] = parent_id
+        result = self.client.get('Genres', params=params)
+        return result.get('Items', []) if result else []
+
+    def get_music_videos(self, parent_id=None, limit=None, offset=None):
+        return self.client.get_items(
+            parent_id=parent_id,
+            item_type='MusicVideo',
+            limit=limit,
+            offset=offset
+        )
+    
+    def get_recently_added_movies(self, limit=20):
+        if not self.has_content_type(LIBRARY_TYPE_MOVIES):
+            return []
+        
+        return self.client.get_recently_added(item_type='Movie', limit=limit)
+    
+    def get_recently_added_episodes(self, limit=20):
+        if not self.has_content_type(LIBRARY_TYPE_EPISODES):
+            return []
+        
+        return self.client.get_recently_added(item_type='Episode', limit=limit)
+    
+    def search(self, query, content_type=None):
+        type_map = {
+            LIBRARY_TYPE_MOVIES: 'Movie',
+            LIBRARY_TYPE_TVSHOWS: 'Series',
+            LIBRARY_TYPE_EPISODES: 'Episode',
+            LIBRARY_TYPE_MUSICVIDEOS: 'MusicVideo'
+        }
+        
+        item_types = None
+        if content_type and content_type in type_map:
+            item_types = type_map[content_type]
+        
+        result = self.client.search(query, item_types=item_types)
+        return result.get('Items', [])
+    
+    def refresh_item(self, item_id):
+        return self.client.refresh_item(item_id)
+    
+    def delete_item(self, item_id):
+        return self.client.delete_item(item_id)

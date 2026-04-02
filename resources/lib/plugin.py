@@ -53,40 +53,46 @@ def main():
         from backend import JellyfinLibraryBackend
         
         backend = JellyfinLibraryBackend()
+        log("Initializing backend...")
         if not backend.initialize():
-            log("Failed to initialize backend", xbmc.LOGERROR)
+            log("Failed to initialize backend - check Jellyfin connection settings", xbmc.LOGERROR)
             xbmcplugin.endOfDirectory(handle, False)
             return
+        log("Backend initialized successfully")
         
-        import kodilibrary
+        items = []
         
         if action == "get_movies":
             movies = backend.get_movies(limit=0)
             items = [backend._movie_to_listitem(m) for m in movies if m]
-            kodilibrary.set_movies_items("jellyfin", items)
             log(f"Returned {len(items)} movies")
             
         elif action == "get_tvshows":
             tvshows = backend.get_tv_shows(limit=0)
             items = [backend._tvshow_to_listitem(t) for t in tvshows if t]
-            kodilibrary.set_tvshows_items("jellyfin", items)
             log(f"Returned {len(items)} tvshows")
             
         elif action == "get_seasons" and tvshow_id:
             seasons = backend.get_seasons(tvshow_id)
             items = [backend._season_to_listitem(s, tvshow_id) for s in seasons if s]
-            kodilibrary.set_seasons_items("jellyfin", tvshow_id, items)
             log(f"Returned {len(items)} seasons")
             
         elif action == "get_episodes":
             episodes = backend.get_episodes(tvshow_id=tvshow_id, season_id=season)
             items = [backend._episode_to_listitem(e) for e in episodes if e]
-            kodilibrary.set_episodes_items("jellyfin", items)
             log(f"Returned {len(items)} episodes")
         else:
             log(f"Unknown action: {action}", xbmc.LOGWARNING)
         
-        xbmcplugin.endOfDirectory(handle, True)
+        if items:
+            directory_items = []
+            for item in items:
+                is_folder = item.isFolder() if hasattr(item, 'isFolder') else False
+                directory_items.append((item.getPath(), item, is_folder))
+            xbmcplugin.addDirectoryItems(handle, directory_items)
+            xbmcplugin.endOfDirectory(handle, True)
+        else:
+            xbmcplugin.endOfDirectory(handle, False)
         
     except ImportError as e:
         log(f"Import error: {e}", xbmc.LOGWARNING)

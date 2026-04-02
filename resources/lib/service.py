@@ -1,9 +1,7 @@
 import xbmc
 import xbmcaddon
-import xbmcvfs
 import sys
 import os
-import threading
 
 ADDON = xbmcaddon.Addon()
 ADDON_ID = ADDON.getAddonInfo("id")
@@ -98,20 +96,6 @@ class JellyfinService(xbmc.Monitor):
             xbmc.sleep(1000)
             
             if self.backend.initialize():
-                try:
-                    import kodilibrary
-                    kodilibrary.register_backend(
-                        self.backend.get_identifier(),
-                        self.backend.get_name(),
-                        self.backend.get_supported_content_types(),
-                        self.backend.get_priority()
-                    )
-                    kodilibrary.register_backend_callback(
-                        self.backend.get_identifier(),
-                        f"plugin://{ADDON_ID}"
-                    )
-                except:
-                    pass
                 log("Reconnected successfully")
             else:
                 log("Reconnection failed", xbmc.LOGERROR)
