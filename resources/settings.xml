@@ -60,6 +60,17 @@
                         <formatlabel>14045</formatlabel>
                     </control>
                 </setting>
+                <setting help="" id="test_connection_action" label="30104" type="action">
+                    <level>0</level>
+                    <default></default>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="button" format="action">
+                        <close>true</close>
+                    </control>
+                    <data>RunScript(library.backend.jellyfin,test_connection)</data>
+                </setting>
             </group>
         </category>
         <category help="" id="libraries" label="30010">

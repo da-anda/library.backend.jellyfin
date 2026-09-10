@@ -120,6 +120,10 @@ msgctxt "#30103"
 msgid "Disconnect"
 msgstr ""
 
+msgctxt "#30104"
+msgid "Test Connection"
+msgstr ""
+
 msgctxt "#30200"
 msgid "Error"
 msgstr ""
@@ -154,4 +158,12 @@ msgstr ""
 
 msgctxt "#30208"
 msgid "All Libraries"
+msgstr ""
+
+msgctxt "#30209"
+msgid "Connection successful"
+msgstr ""
+
+msgctxt "#30210"
+msgid "Could not reach the Jellyfin server at any tested address"
 msgstr ""
