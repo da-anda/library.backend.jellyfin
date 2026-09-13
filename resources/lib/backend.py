@@ -164,7 +164,8 @@ class JellyfinLibraryBackend:
             tag.setStudios([s.get("Name", s) if isinstance(s, dict) else s for s in item.get("Studios", [])])
             tag.setDuration((item.get("RunTimeTicks", 0) // 10000000) // 60)
             tag.setMediaType("movie")
-            self._add_stream_info(tag, item)
+            self._apply_people(tag, item)
+        self._add_stream_info(tag, item)
         
         li.setProperty("jellyfin_id", item_id)
         li.setProperty("library_backend_id", "jellyfin")
@@ -195,6 +196,7 @@ class JellyfinLibraryBackend:
             tag.setRating(item.get("CommunityRating", 0.0))
             tag.setGenres(item.get("Genres", []))
             tag.setMediaType("tvshow")
+            self._apply_people(tag, item)
         
         li.setProperty("jellyfin_id", item_id)
         li.setProperty("library_backend_id", "jellyfin")
@@ -222,6 +224,7 @@ class JellyfinLibraryBackend:
             tag.setTitle(item.get("Name", f"Season {season_number}"))
             tag.setSeason(season_number)
             tag.setMediaType("season")
+            self._apply_people(tag, item)
         
         li.setProperty("jellyfin_id", season_id)
         li.setProperty("jellyfin_tvshow_id", str(tvshow_id))
@@ -255,7 +258,8 @@ class JellyfinLibraryBackend:
             tag.setEpisode(item.get("IndexNumber", 0))
             tag.setDuration((item.get("RunTimeTicks", 0) // 10000000) // 60)
             tag.setMediaType("episode")
-            self._add_stream_info(tag, item)
+            self._apply_people(tag, item)
+        self._add_stream_info(tag, item)
         
         li.setProperty("jellyfin_id", item_id)
         li.setProperty("jellyfin_tvshow_id", series_id)
@@ -291,6 +295,43 @@ class JellyfinLibraryBackend:
         if image_id and image_tag:
             return f"{self.client.server}/Items/{image_id}/Images/{image_type}?tag={image_tag}"
         return ""
+
+    def _get_person_image_url(self, person):
+        person_id = person.get("Id")
+        image_tag = (person.get("ImageTags") or {}).get("Primary")
+        if person_id and image_tag:
+            return f"{self.client.server}/Persons/{person_id}/Images/Primary?tag={image_tag}"
+        return ""
+
+    def _apply_people(self, tag, item):
+        if not tag:
+            return
+        people = item.get("People") or []
+        if not people:
+            return
+        directors = []
+        writers = []
+        cast = []
+        director_types = {"Director"}
+        writer_types = {"Writer", "Screenwriter", "Lyricist"}
+        cast_types = {"Actor", "GuestStar", "Artist"}
+        for order, person in enumerate(people):
+            name = person.get("Name")
+            if not name:
+                continue
+            ptype = person.get("Type") or ""
+            if ptype in director_types:
+                directors.append(name)
+            elif ptype in writer_types:
+                writers.append(name)
+            elif ptype in cast_types:
+                cast.append(xbmc.Actor(name, person.get("Role") or "", order, self._get_person_image_url(person)))
+        if cast:
+            tag.setCast(cast)
+        if directors:
+            tag.setDirectors(directors)
+        if writers:
+            tag.setWriters(writers)
 
     def _load_libraries(self):
         self._libraries = self.client.get_libraries()
@@ -388,14 +429,14 @@ class JellyfinLibraryBackend:
         if not self.has_content_type(LIBRARY_TYPE_TVSHOWS):
             return []
 
-        result = self.client.get(f'Shows/{tvshow_id}/Seasons', params={'UserId': self.user_id})
+        result = self.client.get(f'Shows/{tvshow_id}/Seasons', params={'UserId': self.user_id, 'Fields': 'People'})
         return result.get('Items', []) if result else []
 
     def get_episodes(self, tvshow_id=None, season_id=None, limit=None, offset=None):
         if not self.has_content_type(LIBRARY_TYPE_EPISODES):
             return []
         
-        params = {'UserId': self.user_id}
+        params = {'UserId': self.user_id, 'Fields': 'People'}
         if tvshow_id:
             params['SeriesId'] = tvshow_id
         if season_id:

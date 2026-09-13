@@ -223,11 +223,18 @@ class JellyfinClient:
             })
         return libraries
     
+    def _item_fields(self, include_details=False):
+        fields = ('Path,Genres,Studios,Overview,Taglines,ProviderIds,'
+                  'ProductionYear,RunTimeTicks,DateCreated,CommunityRating,OfficialRating')
+        if include_details:
+            fields += ',People,MediaSources'
+        return fields
+
     def get_items(self, parent_id=None, item_type=None, limit=None, offset=None, sort_by=None, sort_order=None, filters=None):
         params = {
             'UserId': self.user_id,
             'Recursive': 'true',
-            'Fields': 'Path,Genres,Studios,People,Overview,Taglines,ProviderIds,MediaSources,ProductionYear,RunTimeTicks,DateCreated,CommunityRating,OfficialRating'
+            'Fields': self._item_fields(include_details=bool(limit))
         }
         
         if parent_id:
@@ -260,7 +267,8 @@ class JellyfinClient:
     def get_item(self, item_id):
         if not self.user_id:
             return None
-        return self.get(f'Users/{self.user_id}/Items/{item_id}')
+        return self.get(f'Users/{self.user_id}/Items/{item_id}',
+                        params={'Fields': self._item_fields(include_details=True)})
     
     def get_recently_added(self, item_type=None, limit=20, parent_id=None):
         params = {

@@ -1,3 +1,9 @@
+1.0.1
+- Fix timeout when browsing full library by dropping MediaSources from unbounded fetches
+- Keep People in all list fetches and map cast, directors and writers to Kodi's detail view
+- Include cast portraits in the detail view
+- Fetch People and MediaSources explicitly when resolving a single item
+
 1.0.0
 - Initial release
 - Connect to Jellyfin server with configurable credentials
