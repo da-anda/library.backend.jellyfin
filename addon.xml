@@ -3,7 +3,7 @@
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
   </requires>
-  <extension point="xbmc.service" library="resources/lib/service.py"/>
+  <extension point="kodi.library.backend" library="resources/lib/plugin.py"/>
   <extension point="xbmc.python.pluginsource" library="resources/lib/plugin.py"/>
   <extension point="xbmc.python.script" library="resources/lib/main.py"/>
   <extension point="xbmc.addon.metadata">
