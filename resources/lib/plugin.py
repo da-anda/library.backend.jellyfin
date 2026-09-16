@@ -30,7 +30,9 @@ def main():
     action = params.get("action", "")
     tvshow_id = params.get("tvshowId")
     season = params.get("season")
-    
+    album_id = params.get("album_id")
+    artist_id = params.get("artist_id")
+
     if tvshow_id:
         try:
             tvshow_id = int(tvshow_id)
@@ -42,8 +44,15 @@ def main():
             season = int(season)
         except (ValueError, TypeError):
             season = None
-    
-    log(f"Plugin called: action={action}, tvshow_id={tvshow_id}, season={season}")
+
+    limit = 0
+    if params.get("limit"):
+        try:
+            limit = int(params["limit"])
+        except (ValueError, TypeError):
+            limit = 0
+
+    log(f"Plugin called: action={action}, tvshow_id={tvshow_id}, season={season}, album_id={album_id}, artist_id={artist_id}, limit={limit}")
     
     if not action:
         xbmcplugin.endOfDirectory(handle, False)
@@ -81,6 +90,21 @@ def main():
             episodes = backend.get_episodes(tvshow_id=tvshow_id, season_id=season)
             items = [backend._episode_to_listitem(e) for e in episodes if e]
             log(f"Returned {len(items)} episodes")
+
+        elif action == "get_songs":
+            songs = backend.get_songs(album_id=album_id, artist_id=artist_id, limit=limit)
+            items = [backend._song_to_listitem(s) for s in songs if s]
+            log(f"Returned {len(items)} songs")
+
+        elif action == "get_albums":
+            albums = backend.get_music_albums(artist_id=artist_id, limit=limit)
+            items = [backend._album_to_listitem(a) for a in albums if a]
+            log(f"Returned {len(items)} albums")
+
+        elif action == "get_artists":
+            artists = backend.get_music_artists(limit=limit)
+            items = [backend._artist_to_listitem(a) for a in artists if a]
+            log(f"Returned {len(items)} artists")
         else:
             log(f"Unknown action: {action}", xbmc.LOGWARNING)
         

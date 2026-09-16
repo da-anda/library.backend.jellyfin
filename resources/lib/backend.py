@@ -269,6 +269,96 @@ class JellyfinLibraryBackend:
         
         return li
 
+    def _song_to_listitem(self, item):
+        import xbmcgui
+
+        item_id = item.get("Id", "")
+        stream_url = self._get_audio_stream_url(item)
+
+        li = xbmcgui.ListItem(label=item.get("Name", ""), path=stream_url)
+
+        li.setArt({
+            "thumb": self._get_image_url(item, "Primary"),
+            "fanart": self._get_image_url(item, "Backdrop"),
+        })
+
+        tag = li.getMusicInfoTag()
+        if tag:
+            tag.setTitle(item.get("Name", ""))
+            tag.setArtist(self._primary_artist(item))
+            tag.setAlbum(item.get("Album", ""))
+            tag.setTrack(item.get("IndexNumber", 0))
+            tag.setDuration(item.get("RunTimeTicks", 0) // 10000000)
+            tag.setYear(item.get("ProductionYear", 0))
+            tag.setPlayCount(item.get("PlayCount", 0))
+
+        li.setProperty("jellyfin_id", item_id)
+        li.setProperty("library_backend_id", "jellyfin")
+        li.setPath(stream_url)
+
+        return li
+
+    def _album_to_listitem(self, item):
+        import xbmcgui
+
+        item_id = item.get("Id", "")
+        path = f"plugin://{ADDON_ID}/?action=get_songs&album_id={item_id}"
+
+        li = xbmcgui.ListItem(label=item.get("Name", ""), path=path)
+        li.setIsFolder(True)
+
+        li.setArt({
+            "thumb": self._get_image_url(item, "Primary"),
+            "fanart": self._get_image_url(item, "Backdrop"),
+            "poster": self._get_image_url(item, "Primary"),
+        })
+
+        tag = li.getMusicInfoTag()
+        if tag:
+            tag.setTitle(item.get("Name", ""))
+            tag.setArtist(self._primary_artist(item))
+            tag.setAlbumArtist(self._primary_artist(item))
+            tag.setYear(item.get("ProductionYear", 0))
+            tag.setPlayCount(item.get("PlayCount", 0))
+
+        li.setProperty("jellyfin_id", item_id)
+        li.setProperty("library_backend_id", "jellyfin")
+        li.setPath(path)
+
+        return li
+
+    def _artist_to_listitem(self, item):
+        import xbmcgui
+
+        item_id = item.get("Id", "")
+        name = item.get("Name", "")
+        path = f"plugin://{ADDON_ID}/?action=get_albums&artist_id={item_id}"
+
+        li = xbmcgui.ListItem(label=name, path=path)
+        li.setIsFolder(True)
+
+        li.setArt({
+            "thumb": self._get_image_url(item, "Primary"),
+            "fanart": self._get_image_url(item, "Backdrop"),
+        })
+
+        tag = li.getMusicInfoTag()
+        if tag:
+            tag.setTitle(name)
+            tag.setArtist(name)
+
+        li.setProperty("jellyfin_id", item_id)
+        li.setProperty("library_backend_id", "jellyfin")
+        li.setPath(path)
+
+        return li
+
+    def _primary_artist(self, item):
+        artists = item.get("Artists") or []
+        if artists:
+            return artists[0]
+        return item.get("AlbumArtist", "")
+
     def _get_stream_url(self, item):
         item_id = item.get("Id", "")
         if not item_id:
@@ -281,6 +371,19 @@ class JellyfinLibraryBackend:
         
         from urllib.parse import urlencode
         return f"{self.client.server}/Videos/{item_id}/stream?{urlencode(params)}"
+
+    def _get_audio_stream_url(self, item):
+        item_id = item.get("Id", "")
+        if not item_id:
+            return ""
+        
+        params = {"Static": "true", "MediaSourceId": item_id, "DeviceId": self.client.device_id}
+        
+        if self.client.token:
+            params["api_key"] = self.client.token
+        
+        from urllib.parse import urlencode
+        return f"{self.client.server}/Audios/{item_id}/stream?{urlencode(params)}"
 
     def _get_image_url(self, item, image_type):
         image_id = item.get("Id")
@@ -449,36 +552,86 @@ class JellyfinLibraryBackend:
         result = self.client.get('Shows/Episodes', params=params)
         return result.get('Items', []) if result else []     
 
-    def get_music_artists(self, parent_id=None, limit=None, offset=None):
-        return self.client.get_items(
-            parent_id=parent_id,
-            item_type='MusicArtist',
-            limit=limit,
-            offset=offset
-        )
-    
-    def get_music_albums(self, parent_id=None, limit=None, offset=None):
-        return self.client.get_items(
-            parent_id=parent_id,
-            item_type='MusicAlbum',
-            limit=limit,
-            offset=offset
-        )
+    def get_music_artists(self, limit=0, offset=0, sort_by='SortName', sort_order='Ascending'):
+        if not self.has_content_type(LIBRARY_TYPE_ARTISTS):
+            return []
 
-    def get_songs(self, parent_id=None, album_id=None, artist_id=None, limit=None, offset=None):
-        params = {}
-        if parent_id:
-            params['ParentId'] = parent_id
+        library_ids = self._get_library_ids_for_type(LIBRARY_TYPE_ARTISTS)
+        if not library_ids:
+            return []
+
+        all_items = []
+        for lib_id in library_ids:
+            result = self.client.get_items(
+                parent_id=lib_id,
+                item_type='MusicArtist',
+                limit=limit,
+                offset=offset,
+                sort_by=sort_by,
+                sort_order=sort_order
+            )
+            if result:
+                all_items.extend(result.get("Items", []))
+
+        return all_items
+
+    def get_music_albums(self, artist_id=None, limit=0, offset=0, sort_by='SortName', sort_order='Ascending'):
+        if not artist_id:
+            if not self.has_content_type(LIBRARY_TYPE_ALBUMS):
+                return []
+            library_ids = self._get_library_ids_for_type(LIBRARY_TYPE_ALBUMS)
+        else:
+            library_ids = [None]
+        if not library_ids:
+            return []
+
+        all_items = []
+        for lib_id in library_ids:
+            result = self.client.get_items(
+                parent_id=lib_id,
+                item_type='MusicAlbum',
+                limit=limit,
+                offset=offset,
+                sort_by=sort_by,
+                sort_order=sort_order,
+                filters={'ArtistId': artist_id} if artist_id else None
+            )
+            if result:
+                all_items.extend(result.get("Items", []))
+
+        return all_items
+
+    def get_songs(self, album_id=None, artist_id=None, limit=0, offset=0, sort_by='SortName', sort_order='Ascending'):
+        if not album_id and not artist_id:
+            if not self.has_content_type(LIBRARY_TYPE_MUSIC):
+                return []
+            library_ids = self._get_library_ids_for_type(LIBRARY_TYPE_MUSIC)
+        else:
+            library_ids = [None]
+        if not library_ids:
+            return []
+
+        filters = {}
         if album_id:
-            params['AlbumId'] = album_id
+            filters['AlbumId'] = album_id
         if artist_id:
-            params['ArtistId'] = artist_id
-        if limit:
-            params['Limit'] = str(limit)
-        if offset:
-            params['StartIndex'] = str(offset)
-            
-        return self.client.get_items(item_type='Audio', **params)
+            filters['ArtistId'] = artist_id
+
+        all_items = []
+        for lib_id in library_ids:
+            result = self.client.get_items(
+                parent_id=lib_id,
+                item_type='Audio',
+                limit=limit,
+                offset=offset,
+                sort_by=sort_by,
+                sort_order=sort_order,
+                filters=filters if filters else None
+            )
+            if result:
+                all_items.extend(result.get("Items", []))
+
+        return all_items
 
     def get_genres(self, parent_id=None):
         params = {'UserId': self.user_id}

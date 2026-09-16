@@ -225,7 +225,8 @@ class JellyfinClient:
     
     def _item_fields(self, include_details=False):
         fields = ('Path,Genres,Studios,Overview,Taglines,ProviderIds,'
-                  'ProductionYear,RunTimeTicks,DateCreated,CommunityRating,OfficialRating')
+                  'ProductionYear,RunTimeTicks,DateCreated,CommunityRating,OfficialRating,'
+                  'Album,AlbumArtist,Artists,PlayCount')
         if include_details:
             fields += ',People,MediaSources'
         return fields
