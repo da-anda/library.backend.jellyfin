@@ -576,7 +576,7 @@ class JellyfinLibraryBackend:
             li.setProperty('tagline', ', '.join(str(t) for t in taglines))
         overview = item.get('Overview')
         if overview:
-            li.setPlot(str(overview))
+            li.setProperty('Plot', str(overview))
         studio = self._first(item.get('Studios'))
         if studio:
             li.setProperty('studio', studio)
