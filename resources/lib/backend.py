@@ -1,682 +1,512 @@
-import xbmc
-import xbmcaddon
+import json
 
-ADDON_ID = xbmcaddon.Addon().getAddonInfo("id")
+import xbmcgui
 
-LIBRARY_TYPE_MOVIES = 1
-LIBRARY_TYPE_TVSHOWS = 2
-LIBRARY_TYPE_EPISODES = 4
-LIBRARY_TYPE_MUSICVIDEOS = 8
-LIBRARY_TYPE_MUSIC = 16
-LIBRARY_TYPE_ALBUMS = 32
-LIBRARY_TYPE_ARTISTS = 64
-
-_backend_instance = None
+from jellyfin import client as jfclient
 
 
-def get_backend():
-    global _backend_instance
-    return _backend_instance
+class LibraryContentType:
+    MOVIES = 1 << 0
+    TVSHOWS = 1 << 1
+    EPISODES = 1 << 2
+    MUSICVIDEOS = 1 << 3
+    SONGS = 1 << 4
+    ALBUMS = 1 << 5
+    ARTISTS = 1 << 6
+    SEASONS = 1 << 7
+
+    @staticmethod
+    def all():
+        return (
+            LibraryContentType.MOVIES
+            | LibraryContentType.TVSHOWS
+            | LibraryContentType.EPISODES
+            | LibraryContentType.MUSICVIDEOS
+            | LibraryContentType.SONGS
+            | LibraryContentType.ALBUMS
+            | LibraryContentType.ARTISTS
+            | LibraryContentType.SEASONS
+        )
 
 
-def log(msg, level=xbmc.LOGDEBUG):
-    xbmc.log(f"[{ADDON_ID}] {msg}", level)
+# Kodi content type (query "type") -> Jellyfin item type.
+CONTENT_TO_ITEM_TYPE = {
+    'movies': 'Movie',
+    'tvshows': 'Series',
+    'seasons': 'Season',
+    'episodes': 'Episode',
+    'musicvideos': 'MusicVideo',
+    'songs': 'Audio',
+    'albums': 'MusicAlbum',
+    'artists': 'MusicArtist',
+}
 
+# Content type -> Kodi media type (ListInfoTag mediatype).
+CONTENT_TO_MEDIATYPE = {
+    'movies': 'movie',
+    'tvshows': 'tvshow',
+    'seasons': 'season',
+    'episodes': 'episode',
+    'musicvideos': 'musicvideo',
+    'songs': 'song',
+    'albums': 'album',
+    'artists': 'artist',
+}
 
-def get_setting_string(key, default=""):
-    addon = xbmcaddon.Addon()
-    try:
-        return addon.getSettingString(key) or default
-    except (TypeError, AttributeError):
-        return addon.getSetting(key) or default
+# Content type -> Jellyfin CollectionType used to resolve the parent library view.
+CONTENT_TO_COLLECTION = {
+    'movies': 'movies',
+    'tvshows': 'tvshows',
+    'seasons': 'tvshows',
+    'episodes': 'tvshows',
+    'musicvideos': 'musicvideos',
+    'songs': 'music',
+    'albums': 'music',
+    'artists': 'music',
+}
 
+# Content types whose directory entry is a drill-down folder rather than a playable item.
+FOLDER_CONTENT_TYPES = {'tvshows', 'seasons', 'albums', 'artists'}
 
-def get_setting_bool(key, default=False):
-    addon = xbmcaddon.Addon()
-    try:
-        return addon.getSettingBool(key)
-    except (TypeError, AttributeError):
-        val = addon.getSetting(key)
-        return val.lower() in ("true", "1", "yes") if val else default
+# Kodi sort method (query "sortBy") -> Jellyfin ItemSortBy.
+SORT_TO_JELLYFIN = {
+    'label': 'SortName',
+    'title': 'SortName',
+    'sorttitle': 'SeriesSortName',
+    'artist': 'Artist',
+    'album': 'Album',
+    'year': 'ProductionYear',
+    'date': 'PremiereDate',
+    'dateadded': 'DateCreated',
+    'rating': 'CommunityRating',
+    'votes': 'CommunityRating',
+    'playcount': 'PlayCount',
+    'studio': 'Studio',
+    'lastplayed': 'DatePlayed',
+    'episode': 'AiredEpisodeOrder',
+    'season': 'ParentIndexNumber',
+}
 
+# Smart-playlist operators with no server-side equivalent (skipped).
+UNSUPPORTED_OPS = {'isnot', 'doesnotcontain', 'notcontains'}
 
-def get_setting_int(key, default=0):
-    addon = xbmcaddon.Addon()
-    try:
-        return addon.getSettingInt(key)
-    except (TypeError, AttributeError):
-        val = addon.getSetting(key)
-        return int(val) if val and val.isdigit() else default
+# Smart-playlist fields that filter by a person.
+PERSON_FIELDS = {'director', 'trailer', 'producer', 'writer', 'actor'}
+PERSON_TYPE = {
+    'director': 'Director',
+    'trailer': 'Director',
+    'producer': 'Producer',
+    'writer': 'Writer',
+    'actor': 'Actor',
+}
+
+# Smart-playlist fields -> Jellyfin /Items query parameter.
+FIELD_TO_PARAM = {
+    'title': 'SearchTerm',
+    'label': 'SearchTerm',
+    'genre': 'Genres',
+    'studio': 'Studios',
+    'artist': 'Artists',
+    'album': 'Albums',
+    'tags': 'Tags',
+    'tagsort': 'Tags',
+    'year': 'Years',
+    'boxset': 'BoxSetId',
+    'set': 'BoxSetId',
+}
+
 
 class JellyfinLibraryBackend:
     def __init__(self):
-        from jellyfin.client import JellyfinClient
-        self.client = JellyfinClient()
-        self._enabled = False
-        self._libraries = []
-        self._selected_libraries = []
-        self._supported_types = 0
+        self.client = None
+        self.enabled = False
+        self._resolved_libraries = {}
 
+    # -- registration --------------------------------------------------------
     def get_identifier(self):
-        return "jellyfin"
+        return 'jellyfin'
 
     def get_name(self):
-        return "Jellyfin"
+        return 'Jellyfin'
 
     def get_supported_content_types(self):
-        return self._supported_types
-
-    def is_enabled(self):
-        return self._enabled
+        return LibraryContentType.all()
 
     def get_priority(self):
-        return get_setting_int("backend_priority", 50)
+        return 50
 
     def initialize(self):
-        log("initialize: Starting...")
-        if not self.client.connect():
-            log("Failed to connect to Jellyfin server", xbmc.LOGERROR)
-            return False
-
-        try:
-            self._load_libraries()
-            self._update_supported_types()
-        except Exception as e:
-            log(f"Failed to load libraries: {e}", xbmc.LOGERROR)
-            import traceback
-            log(traceback.format_exc(), xbmc.LOGERROR)
-            return False
-        
-        self._enabled = True
-        
-        global _backend_instance
-        _backend_instance = self
-        
-        log(f"Jellyfin backend initialized with {len(self._selected_libraries)} libraries")
-        return True
+        return self.connect()
 
     def deinitialize(self):
-        self._websocket_running = False
-        self.client.disconnect()
-        self._enabled = False
-        self._libraries = []
-        self._selected_libraries = []
-        
-        global _backend_instance
-        _backend_instance = None
+        self.disable()
 
-    def _add_stream_info(self, tag, item):
-        media_sources = item.get("MediaSources", [])
-        if not media_sources:
-            return
-        
-        import xbmc
-        
-        for media_source in media_sources:
-            for stream in media_source.get("MediaStreams", []):
-                stream_type = stream.get("Type", "").lower()
-                
-                if stream_type == "video":
-                    video_stream = xbmc.VideoStreamDetail()
-                    video_stream.setWidth(stream.get("Width", 0))
-                    video_stream.setHeight(stream.get("Height", 0))
-                    video_stream.setCodec(stream.get("Codec", ""))
-                    video_stream.setLanguage(stream.get("Language", stream.get("DisplayTitle", "")))
-                    hdr_type = stream.get("VideoRange", "")
-                    if hdr_type:
-                        video_stream.setHDRType(hdr_type)
-                    tag.addVideoStream(video_stream)
-                    
-                elif stream_type == "audio":
-                    audio_stream = xbmc.AudioStreamDetail()
-                    audio_stream.setChannels(stream.get("Channels", -1))
-                    audio_stream.setCodec(stream.get("Codec", ""))
-                    audio_stream.setLanguage(stream.get("Language", "") or stream.get("DisplayTitle", ""))
-                    tag.addAudioStream(audio_stream)
-                    
-                elif stream_type == "subtitle":
-                    subtitle_stream = xbmc.SubtitleStreamDetail()
-                    subtitle_stream.setLanguage(stream.get("Language", "") or stream.get("DisplayTitle", ""))
-                    tag.addSubtitleStream(subtitle_stream)
+    def enable(self):
+        self.enabled = True
 
-    def _movie_to_listitem(self, item):
-        import xbmcgui
-        
-        item_id = item.get("Id", "")
-        stream_url = self._get_stream_url(item)
-        
-        li = xbmcgui.ListItem(label=item.get("Name", ""), path=stream_url)
-        
-        li.setArt({
-            "thumb": self._get_image_url(item, "Primary"),
-            "fanart": self._get_image_url(item, "Backdrop"),
-            "poster": self._get_image_url(item, "Primary"),
-        })
-        
-        tag = li.getVideoInfoTag()
-        if tag:
-            tag.setTitle(item.get("Name", ""))
-            tag.setPlot(item.get("Overview", ""))
-            tag.setYear(item.get("ProductionYear", 0))
-            tag.setRating(item.get("CommunityRating", 0.0))
-            tag.setMpaa(item.get("OfficialRating", ""))
-            tag.setGenres(item.get("Genres", []))
-            tag.setStudios([s.get("Name", s) if isinstance(s, dict) else s for s in item.get("Studios", [])])
-            tag.setDuration((item.get("RunTimeTicks", 0) // 10000000) // 60)
-            tag.setMediaType("movie")
-            self._apply_people(tag, item)
-        self._add_stream_info(tag, item)
-        
-        li.setProperty("jellyfin_id", item_id)
-        li.setProperty("library_backend_id", "jellyfin")
-        li.setPath(stream_url)
-        
-        return li
+    def disable(self):
+        self.enabled = False
+        self.disconnect()
 
-    def _tvshow_to_listitem(self, item):
-        import xbmcgui
-        
-        item_id = item.get("Id", "")
-        library_path = f"media://jellyfin/tvshows/titles/{item_id}/"
-        
-        li = xbmcgui.ListItem(label=item.get("Name", ""), path=library_path)
-        li.setIsFolder(True)
-        
-        li.setArt({
-            "thumb": self._get_image_url(item, "Primary"),
-            "fanart": self._get_image_url(item, "Backdrop"),
-            "poster": self._get_image_url(item, "Primary"),
-        })
-        
-        tag = li.getVideoInfoTag()
-        if tag:
-            tag.setTitle(item.get("Name", ""))
-            tag.setPlot(item.get("Overview", ""))
-            tag.setYear(item.get("ProductionYear", 0))
-            tag.setRating(item.get("CommunityRating", 0.0))
-            tag.setGenres(item.get("Genres", []))
-            tag.setMediaType("tvshow")
-            self._apply_people(tag, item)
-        
-        li.setProperty("jellyfin_id", item_id)
-        li.setProperty("library_backend_id", "jellyfin")
-        li.setPath(library_path)
-        
-        return li
+    def _require_client(self):
+        if self.client is None or not self.enabled:
+            self.connect()
+        return self.client
 
-    def _season_to_listitem(self, item, tvshow_id):
-        import xbmcgui
-        
-        season_id = item.get("Id", "")
-        season_number = item.get("IndexNumber", 0)
-        library_path = f"media://jellyfin/tvshows/titles/{tvshow_id}/{season_number}/"
-        
-        li = xbmcgui.ListItem(label=item.get("Name", f"Season {season_number}"), path=library_path)
-        li.setIsFolder(True)
-        
-        li.setArt({
-            "thumb": self._get_image_url(item, "Primary"),
-            "fanart": self._get_image_url(item, "Backdrop"),
-        })
-        
-        tag = li.getVideoInfoTag()
-        if tag:
-            tag.setTitle(item.get("Name", f"Season {season_number}"))
-            tag.setSeason(season_number)
-            tag.setMediaType("season")
-            self._apply_people(tag, item)
-        
-        li.setProperty("jellyfin_id", season_id)
-        li.setProperty("jellyfin_tvshow_id", str(tvshow_id))
-        li.setProperty("season", str(season_number))
-        li.setProperty("library_backend_id", "jellyfin")
-        li.setPath(library_path)
-        
-        return li
+    # -- connection ----------------------------------------------------------
+    def connect(self):
+        if self.client is None:
+            self.client = jfclient.JellyfinClient()
+        if self.client.connect():
+            self._load_libraries()
+            self.enabled = True
+            return True
+        self.client = None
+        self.enabled = False
+        return False
 
-    def _episode_to_listitem(self, item):
-        import xbmcgui
-        
-        item_id = item.get("Id", "")
-        stream_url = self._get_stream_url(item)
-        series_id = item.get("SeriesId", "")
-        season_number = item.get("ParentIndexNumber", 0)
-        
-        li = xbmcgui.ListItem(label=item.get("Name", ""), path=stream_url)
-        
-        li.setArt({
-            "thumb": self._get_image_url(item, "Primary"),
-            "fanart": self._get_image_url(item, "Backdrop"),
-        })
-        
-        tag = li.getVideoInfoTag()
-        if tag:
-            tag.setTitle(item.get("Name", ""))
-            tag.setPlot(item.get("Overview", ""))
-            tag.setYear(item.get("ProductionYear", 0))
-            tag.setSeason(season_number)
-            tag.setEpisode(item.get("IndexNumber", 0))
-            tag.setDuration((item.get("RunTimeTicks", 0) // 10000000) // 60)
-            tag.setMediaType("episode")
-            self._apply_people(tag, item)
-        self._add_stream_info(tag, item)
-        
-        li.setProperty("jellyfin_id", item_id)
-        li.setProperty("jellyfin_tvshow_id", series_id)
-        li.setProperty("season", str(season_number))
-        li.setProperty("library_backend_id", "jellyfin")
-        li.setPath(stream_url)
-        
-        return li
-
-    def _song_to_listitem(self, item):
-        import xbmcgui
-
-        item_id = item.get("Id", "")
-        stream_url = self._get_audio_stream_url(item)
-
-        li = xbmcgui.ListItem(label=item.get("Name", ""), path=stream_url)
-
-        li.setArt({
-            "thumb": self._get_image_url(item, "Primary"),
-            "fanart": self._get_image_url(item, "Backdrop"),
-        })
-
-        tag = li.getMusicInfoTag()
-        if tag:
-            tag.setTitle(item.get("Name", ""))
-            tag.setArtist(self._primary_artist(item))
-            tag.setAlbum(item.get("Album", ""))
-            tag.setTrack(item.get("IndexNumber", 0))
-            tag.setDuration(item.get("RunTimeTicks", 0) // 10000000)
-            tag.setYear(item.get("ProductionYear", 0))
-            tag.setPlayCount(item.get("PlayCount", 0))
-
-        li.setProperty("jellyfin_id", item_id)
-        li.setProperty("library_backend_id", "jellyfin")
-        li.setPath(stream_url)
-
-        return li
-
-    def _album_to_listitem(self, item):
-        import xbmcgui
-
-        item_id = item.get("Id", "")
-        path = f"plugin://{ADDON_ID}/?action=get_songs&album_id={item_id}"
-
-        li = xbmcgui.ListItem(label=item.get("Name", ""), path=path)
-        li.setIsFolder(True)
-
-        li.setArt({
-            "thumb": self._get_image_url(item, "Primary"),
-            "fanart": self._get_image_url(item, "Backdrop"),
-            "poster": self._get_image_url(item, "Primary"),
-        })
-
-        tag = li.getMusicInfoTag()
-        if tag:
-            tag.setTitle(item.get("Name", ""))
-            tag.setArtist(self._primary_artist(item))
-            tag.setAlbumArtist(self._primary_artist(item))
-            tag.setYear(item.get("ProductionYear", 0))
-            tag.setPlayCount(item.get("PlayCount", 0))
-
-        li.setProperty("jellyfin_id", item_id)
-        li.setProperty("library_backend_id", "jellyfin")
-        li.setPath(path)
-
-        return li
-
-    def _artist_to_listitem(self, item):
-        import xbmcgui
-
-        item_id = item.get("Id", "")
-        name = item.get("Name", "")
-        path = f"plugin://{ADDON_ID}/?action=get_albums&artist_id={item_id}"
-
-        li = xbmcgui.ListItem(label=name, path=path)
-        li.setIsFolder(True)
-
-        li.setArt({
-            "thumb": self._get_image_url(item, "Primary"),
-            "fanart": self._get_image_url(item, "Backdrop"),
-        })
-
-        tag = li.getMusicInfoTag()
-        if tag:
-            tag.setTitle(name)
-            tag.setArtist(name)
-
-        li.setProperty("jellyfin_id", item_id)
-        li.setProperty("library_backend_id", "jellyfin")
-        li.setPath(path)
-
-        return li
-
-    def _primary_artist(self, item):
-        artists = item.get("Artists") or []
-        if artists:
-            return artists[0]
-        return item.get("AlbumArtist", "")
-
-    def _get_stream_url(self, item):
-        item_id = item.get("Id", "")
-        if not item_id:
-            return ""
-        
-        params = {"Static": "true", "MediaSourceId": item_id, "DeviceId": self.client.device_id}
-        
-        if self.client.token:
-            params["api_key"] = self.client.token
-        
-        from urllib.parse import urlencode
-        return f"{self.client.server}/Videos/{item_id}/stream?{urlencode(params)}"
-
-    def _get_audio_stream_url(self, item):
-        item_id = item.get("Id", "")
-        if not item_id:
-            return ""
-        
-        params = {"Static": "true", "MediaSourceId": item_id, "DeviceId": self.client.device_id}
-        
-        if self.client.token:
-            params["api_key"] = self.client.token
-        
-        from urllib.parse import urlencode
-        return f"{self.client.server}/Audios/{item_id}/stream?{urlencode(params)}"
-
-    def _get_image_url(self, item, image_type):
-        image_id = item.get("Id")
-        image_tag = None
-        
-        if image_type == "Primary":
-            image_tag = item.get("ImageTags", {}).get("Primary")
-        elif image_type == "Backdrop":
-            backdrops = item.get("BackdropImageTags", [])
-            image_tag = backdrops[0] if backdrops else None
-        
-        if image_id and image_tag:
-            return f"{self.client.server}/Items/{image_id}/Images/{image_type}?tag={image_tag}"
-        return ""
-
-    def _get_person_image_url(self, person):
-        person_id = person.get("Id")
-        image_tag = (person.get("ImageTags") or {}).get("Primary")
-        if person_id and image_tag:
-            return f"{self.client.server}/Persons/{person_id}/Images/Primary?tag={image_tag}"
-        return ""
-
-    def _apply_people(self, tag, item):
-        if not tag:
-            return
-        people = item.get("People") or []
-        if not people:
-            return
-        directors = []
-        writers = []
-        cast = []
-        director_types = {"Director"}
-        writer_types = {"Writer", "Screenwriter", "Lyricist"}
-        cast_types = {"Actor", "GuestStar", "Artist"}
-        for order, person in enumerate(people):
-            name = person.get("Name")
-            if not name:
-                continue
-            ptype = person.get("Type") or ""
-            if ptype in director_types:
-                directors.append(name)
-            elif ptype in writer_types:
-                writers.append(name)
-            elif ptype in cast_types:
-                cast.append(xbmc.Actor(name, person.get("Role") or "", order, self._get_person_image_url(person)))
-        if cast:
-            tag.setCast(cast)
-        if directors:
-            tag.setDirectors(directors)
-        if writers:
-            tag.setWriters(writers)
+    def disconnect(self):
+        if self.client:
+            self.client.disconnect()
+        self.client = None
+        self.enabled = False
+        self._resolved_libraries = {}
 
     def _load_libraries(self):
-        self._libraries = self.client.get_libraries()
-        selected = get_setting_string("selected_libraries")
-        
-        if selected:
-            selected_ids = set(selected.split(","))
-            self._selected_libraries = [lib for lib in self._libraries if lib["id"] in selected_ids]
-        else:
-            self._selected_libraries = list(self._libraries)
-        
-        log(f"Selected {len(self._selected_libraries)} libraries")
+        try:
+            libs = self.client.get_libraries()
+            self._resolved_libraries = {lb['id']: lb['type'] for lb in libs}
+        except Exception:
+            self._resolved_libraries = {}
 
-    def _update_supported_types(self):
-        self._supported_types = 0
-        sync_movies = get_setting_bool("sync_movies", True)
-        sync_tvshows = get_setting_bool("sync_tvshows", True)
-        sync_music = get_setting_bool('sync_music', False)
-        sync_musicvideos = get_setting_bool('sync_musicvideos', False)
-
-        for lib in self._selected_libraries:
-            lib_type = lib.get("type", "").lower()
-            if lib_type == "movies" and sync_movies:
-                self._supported_types |= LIBRARY_TYPE_MOVIES
-            elif lib_type == "tvshows" and sync_tvshows:
-                self._supported_types |= LIBRARY_TYPE_TVSHOWS | LIBRARY_TYPE_EPISODES
-            elif lib_type == "music" and sync_music:
-                self._supported_types |= LIBRARY_TYPE_MUSIC | LIBRARY_TYPE_ALBUMS | LIBRARY_TYPE_ARTISTS
-            elif lib_type == "musicvideos" and sync_musicvideos:
-                self._supported_types |= LIBRARY_TYPE_MUSICVIDEOS
-
-    def has_content_type(self, content_type):
-        return (self._supported_types & content_type) != 0
-
-    def _get_library_ids_for_type(self, content_type):
-        type_map = {
-            LIBRARY_TYPE_MOVIES: ["movies"],
-            LIBRARY_TYPE_TVSHOWS: ["tvshows"],
-            LIBRARY_TYPE_EPISODES: ['tvshows'],
-            LIBRARY_TYPE_MUSIC: ['music'],
-            LIBRARY_TYPE_ALBUMS: ['music'],
-            LIBRARY_TYPE_ARTISTS: ['music'],
-            LIBRARY_TYPE_MUSICVIDEOS: ['musicvideos']
-        }
-        types_lower = [t.lower() for t in type_map.get(content_type, [])]
-        return [lib["id"] for lib in self._selected_libraries if lib.get("type", "").lower() in types_lower]
-
-    def get_movies(self, limit=0, offset=0, sort_by='SortName', sort_order='Ascending'):
-        if not self.has_content_type(LIBRARY_TYPE_MOVIES):
+    # -- generic API ---------------------------------------------------------
+    def get_media(self, content_type, params=None):
+        client = self._require_client()
+        if not client:
             return []
-        
-        library_ids = self._get_library_ids_for_type(LIBRARY_TYPE_MOVIES)
-        if not library_ids:
+        jf = self._query_for(content_type, params or {})
+        if jf is None:
             return []
-        
-        all_items = []
-        for lib_id in library_ids:
-            result = self.client.get_items(
-                parent_id=lib_id,
-                item_type='Movie',
-                limit=limit,
-                offset=offset,
-                sort_by=sort_by,
-                sort_order=sort_order
-            )
-            if result:
-                all_items.extend(result.get("Items", []))
-        
-        return all_items
+        return self._items(client.get_items(
+            item_type=jf['item_type'],
+            parent_id=jf['parent_id'],
+            limit=jf['limit'],
+            offset=jf['offset'],
+            sort_by=jf['sort_by'],
+            sort_order=jf['sort_order'],
+            filters=jf['filters'],
+        ))
 
-    def get_tv_shows(self, limit=0, offset=0, sort_by='SortName', sort_order='Ascending'):
-        if not self.has_content_type(LIBRARY_TYPE_TVSHOWS):
+    def get_media_count(self, content_type, params=None):
+        client = self._require_client()
+        if not client:
+            return 0
+        jf = self._query_for(content_type, params or {})
+        if jf is None:
+            return 0
+        filters = dict(jf['filters'])
+        filters['EnableTotalRecordCount'] = 'true'
+        result = client.get_items(
+            item_type=jf['item_type'],
+            parent_id=jf['parent_id'],
+            limit=1,
+            offset=0,
+            sort_by=jf['sort_by'],
+            sort_order=jf['sort_order'],
+            filters=filters,
+        )
+        try:
+            return int(result.get('TotalRecordCount', 0))
+        except (ValueError, TypeError, AttributeError):
+            return 0
+
+    def get_media_by_id(self, content_type, media_id):
+        client = self._require_client()
+        if not client or not media_id:
             return []
-        
-        library_ids = self._get_library_ids_for_type(LIBRARY_TYPE_TVSHOWS)
-        if not library_ids:
+        item = client.get_item(media_id)
+        if not item:
             return []
-        
-        all_items = []
-        for lib_id in library_ids:
-            result = self.client.get_items(
-                parent_id=lib_id,
-                item_type='Series',
-                limit=limit,
-                offset=offset,
-                sort_by=sort_by,
-                sort_order=sort_order
-            )
-            if result:
-                all_items.extend(result.get("Items", []))
-        
-        return all_items
+        return [item]
 
-    def get_seasons(self, tvshow_id):
-        if not self.has_content_type(LIBRARY_TYPE_TVSHOWS):
+    def search(self, content_type, query, params=None):
+        client = self._require_client()
+        if not client:
             return []
-
-        result = self.client.get(f'Shows/{tvshow_id}/Seasons', params={'UserId': self.user_id, 'Fields': 'People'})
-        return result.get('Items', []) if result else []
-
-    def get_episodes(self, tvshow_id=None, season_id=None, limit=None, offset=None):
-        if not self.has_content_type(LIBRARY_TYPE_EPISODES):
+        jf = self._query_for(content_type, params or {})
+        if jf is None:
             return []
-        
-        params = {'UserId': self.user_id, 'Fields': 'People'}
-        if tvshow_id:
-            params['SeriesId'] = tvshow_id
-        if season_id:
-            params['SeasonId'] = season_id
-        if limit:
-            params['Limit'] = str(limit)
-        if offset:
-            params['StartIndex'] = str(offset)
-            
-        result = self.client.get('Shows/Episodes', params=params)
-        return result.get('Items', []) if result else []     
+        filters = dict(jf['filters'])
+        filters['SearchTerm'] = query
+        return self._items(client.get_items(
+            item_type=jf['item_type'],
+            parent_id=jf['parent_id'],
+            limit=jf['limit'],
+            offset=jf['offset'],
+            sort_by=jf['sort_by'],
+            sort_order=jf['sort_order'],
+            filters=filters,
+        ))
 
-    def get_music_artists(self, limit=0, offset=0, sort_by='SortName', sort_order='Ascending'):
-        if not self.has_content_type(LIBRARY_TYPE_ARTISTS):
-            return []
+    @staticmethod
+    def _items(result):
+        if isinstance(result, dict):
+            return result.get('Items', []) or []
+        if isinstance(result, list):
+            return result
+        return []
 
-        library_ids = self._get_library_ids_for_type(LIBRARY_TYPE_ARTISTS)
-        if not library_ids:
-            return []
+    # -- query building -------------------------------------------------------
+    def _query_for(self, content_type, params):
+        item_type = CONTENT_TO_ITEM_TYPE.get(content_type)
+        if not item_type:
+            return None
 
-        all_items = []
-        for lib_id in library_ids:
-            result = self.client.get_items(
-                parent_id=lib_id,
-                item_type='MusicArtist',
-                limit=limit,
-                offset=offset,
-                sort_by=sort_by,
-                sort_order=sort_order
-            )
-            if result:
-                all_items.extend(result.get("Items", []))
+        parent_id = self._resolve_parent(content_type, params.get('parentId', ''))
+        if parent_id is False:
+            return None
 
-        return all_items
+        limit = self._int(params.get('limit'), 100)
+        offset = self._int(params.get('offset'), 0)
 
-    def get_music_albums(self, artist_id=None, limit=0, offset=0, sort_by='SortName', sort_order='Ascending'):
-        if not artist_id:
-            if not self.has_content_type(LIBRARY_TYPE_ALBUMS):
-                return []
-            library_ids = self._get_library_ids_for_type(LIBRARY_TYPE_ALBUMS)
-        else:
-            library_ids = [None]
-        if not library_ids:
-            return []
-
-        all_items = []
-        for lib_id in library_ids:
-            result = self.client.get_items(
-                parent_id=lib_id,
-                item_type='MusicAlbum',
-                limit=limit,
-                offset=offset,
-                sort_by=sort_by,
-                sort_order=sort_order,
-                filters={'ArtistId': artist_id} if artist_id else None
-            )
-            if result:
-                all_items.extend(result.get("Items", []))
-
-        return all_items
-
-    def get_songs(self, album_id=None, artist_id=None, limit=0, offset=0, sort_by='SortName', sort_order='Ascending'):
-        if not album_id and not artist_id:
-            if not self.has_content_type(LIBRARY_TYPE_MUSIC):
-                return []
-            library_ids = self._get_library_ids_for_type(LIBRARY_TYPE_MUSIC)
-        else:
-            library_ids = [None]
-        if not library_ids:
-            return []
+        sort_by = SORT_TO_JELLYFIN.get(params.get('sortBy', 'label'), 'SortName')
+        sort_order = 'Descending' if params.get('sortOrder', 'ascending') == 'descending' else 'Ascending'
 
         filters = {}
-        if album_id:
-            filters['AlbumId'] = album_id
-        if artist_id:
-            filters['ArtistId'] = artist_id
+        raw = params.get('filter')
+        if raw:
+            filters = self._rules_to_params(raw)
 
-        all_items = []
-        for lib_id in library_ids:
-            result = self.client.get_items(
-                parent_id=lib_id,
-                item_type='Audio',
-                limit=limit,
-                offset=offset,
-                sort_by=sort_by,
-                sort_order=sort_order,
-                filters=filters if filters else None
-            )
-            if result:
-                all_items.extend(result.get("Items", []))
-
-        return all_items
-
-    def get_genres(self, parent_id=None):
-        params = {'UserId': self.user_id}
-        if parent_id:
-            params['ParentId'] = parent_id
-        result = self.client.get('Genres', params=params)
-        return result.get('Items', []) if result else []
-
-    def get_music_videos(self, parent_id=None, limit=None, offset=None):
-        return self.client.get_items(
-            parent_id=parent_id,
-            item_type='MusicVideo',
-            limit=limit,
-            offset=offset
-        )
-    
-    def get_recently_added_movies(self, limit=20):
-        if not self.has_content_type(LIBRARY_TYPE_MOVIES):
-            return []
-        
-        return self.client.get_recently_added(item_type='Movie', limit=limit)
-    
-    def get_recently_added_episodes(self, limit=20):
-        if not self.has_content_type(LIBRARY_TYPE_EPISODES):
-            return []
-        
-        return self.client.get_recently_added(item_type='Episode', limit=limit)
-    
-    def search(self, query, content_type=None):
-        type_map = {
-            LIBRARY_TYPE_MOVIES: 'Movie',
-            LIBRARY_TYPE_TVSHOWS: 'Series',
-            LIBRARY_TYPE_EPISODES: 'Episode',
-            LIBRARY_TYPE_MUSICVIDEOS: 'MusicVideo'
+        return {
+            'item_type': item_type,
+            'parent_id': parent_id or None,
+            'limit': limit,
+            'offset': offset,
+            'sort_by': sort_by,
+            'sort_order': sort_order,
+            'filters': filters,
         }
-        
-        item_types = None
-        if content_type and content_type in type_map:
-            item_types = type_map[content_type]
-        
-        result = self.client.search(query, item_types=item_types)
-        return result.get('Items', [])
-    
-    def refresh_item(self, item_id):
-        return self.client.refresh_item(item_id)
-    
-    def delete_item(self, item_id):
-        return self.client.delete_item(item_id)
+
+    @staticmethod
+    def _int(value, default):
+        try:
+            return int(value)
+        except (ValueError, TypeError):
+            return default
+
+    def _resolve_parent(self, content_type, parent_id):
+        # A drill-down parent id ("showGuid" or "showGuid:seasonGuid") always wins.
+        if parent_id:
+            segment = parent_id.split(':')[-1].strip()
+            return segment or None
+
+        # Otherwise fall back to the selected library view for this collection.
+        collection = CONTENT_TO_COLLECTION.get(content_type)
+        if not collection:
+            return None
+        for key, lib_type in self._resolved_libraries.items():
+            if lib_type == collection:
+                return key
+        return None
+
+    # -- smart-playlist rules -------------------------------------------------
+    def _rules_to_params(self, raw):
+        try:
+            spec = json.loads(raw)
+        except (ValueError, TypeError):
+            return {}
+        rules = spec.get('rules', spec) if isinstance(spec, dict) else {}
+        filters = {}
+        for rule in self._flatten_rules(rules):
+            self._apply_rule(rule, filters)
+        return self._stringify_filters(filters)
+
+    def _flatten_rules(self, node):
+        # Yields flat rule dicts, resolving and/or combinations (best effort).
+        if not isinstance(node, dict):
+            return
+        if 'and' in node or 'or' in node:
+            for rule in node.get('and', []) + node.get('or', []):
+                if self._is_combo(rule):
+                    yield from self._flatten_rules(rule)
+                else:
+                    yield rule
+        elif 'not' in node:
+            pass
+        else:
+            yield node
+
+    @staticmethod
+    def _is_combo(rule):
+        return isinstance(rule, dict) and any(k in rule for k in ('and', 'or', 'not'))
+
+    def _apply_rule(self, rule, filters):
+        if not isinstance(rule, dict) or self._is_combo(rule):
+            return
+        field = (rule.get('field') or '').strip().lower()
+        operator = (rule.get('operator') or 'is').strip().lower()
+        if operator in UNSUPPORTED_OPS:
+            return
+        values = self._values(rule.get('value'))
+        if not field or not values:
+            return
+
+        if field in PERSON_FIELDS:
+            filters.setdefault('Person', values[0])
+            filters.setdefault('PersonTypes', [PERSON_TYPE[field]])
+            return
+
+        param = FIELD_TO_PARAM.get(field)
+        if not param:
+            return
+        if param in ('SearchTerm', 'BoxSetId'):
+            value = values[0]
+            if param == 'BoxSetId':
+                value = self._resolve_box_set_id(value)
+                if not value:
+                    return
+            filters.setdefault(param, value)
+        else:
+            bucket = filters.setdefault(param, [])
+            for value in values:
+                if value not in bucket:
+                    bucket.append(value)
+
+    @staticmethod
+    def _values(value):
+        if value is None:
+            return []
+        if isinstance(value, str):
+            value = [value]
+        return [str(v).strip() for v in value if str(v).strip()]
+
+    def _resolve_box_set_id(self, boxset_name):
+        if not self.client:
+            return None
+        try:
+            found = self._items(self.client.get_items(
+                item_type='BoxSet',
+                limit=1,
+                filters={'SearchTerm': boxset_name},
+            ))
+        except Exception:
+            return None
+        return found[0].get('Id') if found else None
+
+    @staticmethod
+    def _stringify_filters(filters):
+        # Jellyfin accepts comma-separated multi-values; urlencode needs plain strings.
+        out = {}
+        for key, value in filters.items():
+            if isinstance(value, list):
+                out[key] = ','.join(str(v) for v in value)
+            elif not isinstance(value, str):
+                out[key] = str(value)
+            else:
+                out[key] = value
+        return out
+
+    # -- mapping --------------------------------------------------------------
+    def item_path(self, item, content_type):
+        guid = item.get('Id', '')
+        if not guid:
+            return ''
+        if content_type in ('movies', 'musicvideos', 'episodes', 'songs'):
+            return self._stream_path(item)
+        if content_type == 'tvshows':
+            return f'media://jellyfin/tvshows/titles/{guid}/'
+        if content_type == 'seasons':
+            show = item.get('SeriesId') or item.get('ParentId') or ''
+            return f'media://jellyfin/tvshows/titles/{show}/{guid}/'
+        if content_type == 'albums':
+            return f'media://jellyfin/music/albums/{guid}/'
+        if content_type == 'artists':
+            return f'media://jellyfin/music/artists/{guid}/'
+        return ''
+
+    def is_folder(self, content_type):
+        return content_type in FOLDER_CONTENT_TYPES
+
+    def to_listitem(self, item, content_type):
+        li = xbmcgui.ListItem()
+        guid = item.get('Id', '')
+        li.setProperty('jellyfin_id', guid)
+        li.setProperty('library_backend_id', 'jellyfin')
+        li.setProperty('mediatype', CONTENT_TO_MEDIATYPE.get(content_type, 'video'))
+
+        name = item.get('Name') or item.get('SeriesName') or item.get('Album') or guid
+        if content_type == 'episodes':
+            season = item.get('ParentIndexNumber')
+            episode = item.get('IndexNumber')
+            if season is not None and episode is not None:
+                name = f'S{int(season):02d} E{int(episode):02d} - {name}'
+        li.setLabel(name)
+
+        year = item.get('ProductionYear')
+        if year:
+            li.setProperty('year', str(year))
+        rating = item.get('CommunityRating')
+        if rating is not None:
+            li.setProperty('rating', str(rating))
+            li.setProperty('votes', '1')
+        playcount = item.get('PlayCount')
+        if playcount:
+            li.setProperty('playcount', str(playcount))
+        official = item.get('OfficialRating')
+        if official:
+            li.setProperty('mpa', str(official))
+        genres = item.get('Genres')
+        if genres:
+            li.setProperty('genre', ','.join(str(g) for g in genres))
+        taglines = item.get('Taglines')
+        if taglines:
+            li.setProperty('tagline', ', '.join(str(t) for t in taglines))
+        overview = item.get('Overview')
+        if overview:
+            li.setPlot(str(overview))
+        studio = self._first(item.get('Studios'))
+        if studio:
+            li.setProperty('studio', studio)
+
+        path = self.item_path(item, content_type)
+        if path:
+            li.setPath(path)
+
+        art = self._art_for(item)
+        if art:
+            li.setArt(art)
+        return li
+
+    def _art_for(self, item):
+        guid = item.get('Id', '')
+        if not guid or not self.client:
+            return {}
+        base = f'{self.client.server}/Items/{guid}/Images'
+        api_key = self.client.token or ''
+        tags = item.get('ImageTags') or {}
+        types = item.get('ImageTypes') or []
+        art = {}
+        if 'Primary' in types and tags.get('Primary'):
+            url = f'{base}/Primary?tag={tags["Primary"]}&api_key={api_key}'
+            art['poster'] = url
+            art['thumb'] = url
+            art['fanart'] = url
+        if 'Backdrop' in types and tags.get('Backdrop'):
+            art['landscape'] = f'{base}/Backdrop?tag={tags["Backdrop"]}&api_key={api_key}'
+        if 'Logo' in types and tags.get('Logo'):
+            art['banner'] = f'{base}/Logo?tag={tags["Logo"]}&api_key={api_key}'
+        return art
+
+    def _stream_path(self, item):
+        try:
+            return self.client.get_play_url(item.get('Id', '')) or ''
+        except Exception:
+            return ''
+
+    @staticmethod
+    def _first(values):
+        if not values:
+            return ''
+        if isinstance(values, list):
+            return str(values[0]) if values else ''
+        return str(values)
