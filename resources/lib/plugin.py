@@ -66,6 +66,23 @@ def add_items(handle, items, content_type, backend):
         xbmcplugin.addDirectoryItems(handle, tuples)
 
 
+def add_collection_nodes(handle, items, content_type, group, backend):
+    if not items:
+        return
+    section = backend.content_section(content_type)
+    tuples = []
+    for item in items:
+        name = item.get('Name', '')
+        value = item.get('Id', '')
+        listitem = xbmcgui.ListItem(name)
+        listitem.setProperty('isFolder', 'true')
+        path = 'media://jellyfin/{}/{}/{}'.format(section, group, value)
+        listitem.setPath(path)
+        tuples.append((path, listitem, True))
+    if tuples:
+        xbmcplugin.addDirectoryItems(handle, tuples)
+
+
 def main():
     handle = int(sys.argv[1]) if len(sys.argv) > 1 else -1
     params = parse_query(sys.argv[2] if len(sys.argv) > 2 else '')
@@ -87,8 +104,19 @@ def main():
             return
 
         if action == 'get_media':
-            items = backend.get_media(content_type, params)
-            add_items(handle, items, content_type, backend)
+            collection_type = params.get('collectionType', '')
+            collection_id = params.get('collectionId', '')
+            if collection_type and collection_id:
+                items = backend.get_collection_items(content_type, collection_type, collection_id, params)
+                add_items(handle, items, content_type, backend)
+            else:
+                group = backend.extract_group(params.get('filter', ''))
+                if group:
+                    items = backend.get_collection_list(content_type, group)
+                    add_collection_nodes(handle, items, content_type, group, backend)
+                else:
+                    items = backend.get_media(content_type, params)
+                    add_items(handle, items, content_type, backend)
         elif action == 'get_media_count':
             count = backend.get_media_count(content_type, params)
             item = xbmcgui.ListItem()

@@ -248,6 +248,119 @@ class JellyfinLibraryBackend:
             filters=filters,
         ))
 
+    def extract_group(self, filter_json):
+        if not filter_json:
+            return None
+        try:
+            spec = json.loads(filter_json)
+        except (ValueError, TypeError):
+            return None
+        if not isinstance(spec, dict):
+            return None
+        group = spec.get('group')
+        if group in ('genres', 'actors', 'directors', 'studios', 'years',
+                     'sets', 'tags', 'countries', 'artists', 'albums'):
+            return group
+        return None
+
+    def content_section(self, content_type):
+        return CONTENT_TO_COLLECTION.get(content_type, '')
+
+    def get_collection_list(self, content_type, group):
+        client = self._require_client()
+        if not client:
+            return []
+        jf = self._query_for(content_type, {})
+        if jf is None:
+            return []
+        items = self._items(client.get_items(
+            item_type=jf['item_type'],
+            parent_id=jf['parent_id'],
+            limit=500,
+            offset=0,
+            sort_by=jf['sort_by'],
+            sort_order=jf['sort_order'],
+            filters={},
+        ))
+        return self._extract_collection_values(items, group)
+
+    def get_collection_items(self, content_type, group, collection_id, params=None):
+        client = self._require_client()
+        if not client:
+            return []
+        jf = self._query_for(content_type, params or {})
+        if jf is None:
+            return []
+        filters = dict(jf['filters'])
+        self._apply_collection_filter(filters, group, collection_id)
+        return self._items(client.get_items(
+            item_type=jf['item_type'],
+            parent_id=jf['parent_id'],
+            limit=jf['limit'],
+            offset=jf['offset'],
+            sort_by=jf['sort_by'],
+            sort_order=jf['sort_order'],
+            filters=filters,
+        ))
+
+    def _apply_collection_filter(self, filters, group, collection_id):
+        if group == 'genres':
+            filters['Genres'] = collection_id
+        elif group == 'actors':
+            filters['Person'] = collection_id
+            filters['PersonTypes'] = 'Actor'
+        elif group == 'directors':
+            filters['Person'] = collection_id
+            filters['PersonTypes'] = 'Director'
+        elif group == 'studios':
+            filters['Studios'] = collection_id
+        elif group == 'years':
+            filters['Years'] = collection_id
+        elif group == 'sets':
+            filters['BoxSetId'] = collection_id
+        elif group == 'tags':
+            filters['Tags'] = collection_id
+        elif group == 'artists':
+            filters['Artists'] = collection_id
+        elif group == 'albums':
+            filters['Albums'] = collection_id
+
+    def _extract_collection_values(self, items, group):
+        seen = set()
+        result = []
+        for item in items:
+            for value in self._collection_values_for(item, group):
+                if value and value not in seen:
+                    seen.add(value)
+                    result.append({'Id': value, 'Name': value})
+        return result
+
+    def _collection_values_for(self, item, group):
+        if group == 'genres':
+            return item.get('Genres') or []
+        elif group == 'actors':
+            return [p.get('Name') for p in (item.get('People') or [])
+                    if 'Actor' in (p.get('PersonType') or '')]
+        elif group == 'directors':
+            return [p.get('Name') for p in (item.get('People') or [])
+                    if 'Director' in (p.get('PersonType') or '')]
+        elif group == 'studios':
+            return item.get('Studios') or []
+        elif group == 'years':
+            year = item.get('ProductionYear')
+            return [str(year)] if year else []
+        elif group == 'sets':
+            box_set = item.get('Series')
+            return [box_set] if box_set else []
+        elif group == 'tags':
+            return item.get('Tags') or []
+        elif group == 'artists':
+            return item.get('Artists') or []
+        elif group == 'albums':
+            album = item.get('Album')
+            return [album] if album else []
+        return []
+
     @staticmethod
     def _items(result):
         if isinstance(result, dict):
