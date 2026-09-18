@@ -125,7 +125,7 @@ class JellyfinLibraryBackend:
 
     # -- registration --------------------------------------------------------
     def get_identifier(self):
-        return 'jellyfin'
+        return 'library.backend.jellyfin'
 
     def get_name(self):
         return 'Jellyfin'
@@ -362,10 +362,13 @@ class JellyfinLibraryBackend:
             return [i for i in items
                     if collection_id in (i.get('ProductionLocations') or [])]
         filters = dict(jf['filters'])
+        parent_id = jf['parent_id']
+        if group == 'sets':
+            parent_id = collection_id
         self._apply_collection_filter(filters, group, collection_id)
         return self._items(client.get_items(
             item_type=jf['item_type'],
-            parent_id=jf['parent_id'],
+            parent_id=parent_id,
             limit=jf['limit'],
             offset=jf['offset'],
             sort_by=jf['sort_by'],
@@ -375,7 +378,7 @@ class JellyfinLibraryBackend:
 
     def _apply_collection_filter(self, filters, group, collection_id):
         if group == 'genres':
-            filters['Genres'] = collection_id
+            filters['genreIds'] = collection_id
         elif group == 'actors':
             filters['personIds'] = collection_id
             filters['personTypes'] = 'Actor'
@@ -383,17 +386,15 @@ class JellyfinLibraryBackend:
             filters['personIds'] = collection_id
             filters['personTypes'] = 'Director'
         elif group == 'studios':
-            filters['Studios'] = collection_id
+            filters['studioIds'] = collection_id
         elif group == 'years':
             filters['Years'] = collection_id
-        elif group == 'sets':
-            filters['BoxSetId'] = collection_id
         elif group == 'tags':
             filters['Tags'] = collection_id
         elif group == 'artists':
-            filters['Artists'] = collection_id
+            filters['artistIds'] = collection_id
         elif group == 'albums':
-            filters['Albums'] = collection_id
+            filters['albumIds'] = collection_id
 
     def _extract_collection_values(self, items, group):
         seen = set()
@@ -598,15 +599,16 @@ class JellyfinLibraryBackend:
             return ''
         if content_type in ('movies', 'musicvideos', 'episodes', 'songs'):
             return self._stream_path(item)
+        bid = self.get_identifier()
         if content_type == 'tvshows':
-            return f'media://jellyfin/tvshows/titles/{guid}/'
+            return f'media://{bid}/tvshows/titles/{guid}/'
         if content_type == 'seasons':
             show = item.get('SeriesId') or item.get('ParentId') or ''
-            return f'media://jellyfin/tvshows/titles/{show}/{guid}/'
+            return f'media://{bid}/tvshows/titles/{show}/{guid}/'
         if content_type == 'albums':
-            return f'media://jellyfin/music/albums/{guid}/'
+            return f'media://{bid}/music/albums/{guid}/'
         if content_type == 'artists':
-            return f'media://jellyfin/music/artists/{guid}/'
+            return f'media://{bid}/music/artists/{guid}/'
         return ''
 
     def is_folder(self, content_type):
@@ -616,7 +618,7 @@ class JellyfinLibraryBackend:
         li = xbmcgui.ListItem()
         guid = item.get('Id', '')
         li.setProperty('jellyfin_id', guid)
-        li.setProperty('library_backend_id', 'jellyfin')
+        li.setProperty('library_backend_id', self.get_identifier())
 
         name = item.get('Name') or item.get('SeriesName') or item.get('Album') or guid
         if content_type == 'episodes':

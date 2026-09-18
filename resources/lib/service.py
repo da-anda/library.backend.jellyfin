@@ -80,7 +80,7 @@ class JellyfinService(xbmc.Monitor):
         if self._registered:
             try:
                 import kodilibrary
-                kodilibrary.unregister_backend("jellyfin")
+                kodilibrary.unregister_backend(self.backend.get_identifier())
             except ImportError:
                 pass
             except Exception as e:
