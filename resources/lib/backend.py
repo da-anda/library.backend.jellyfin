@@ -1,5 +1,6 @@
 import json
 
+import xbmc
 import xbmcgui
 
 from jellyfin import client as jfclient
@@ -258,6 +259,8 @@ class JellyfinLibraryBackend:
         if not isinstance(spec, dict):
             return None
         group = spec.get('group')
+        if isinstance(group, dict):
+            group = group.get('type')
         if group in ('genres', 'actors', 'directors', 'studios', 'years',
                      'sets', 'tags', 'countries', 'artists', 'albums'):
             return group
@@ -273,16 +276,71 @@ class JellyfinLibraryBackend:
         jf = self._query_for(content_type, {})
         if jf is None:
             return []
-        items = self._items(client.get_items(
-            item_type=jf['item_type'],
-            parent_id=jf['parent_id'],
-            limit=500,
-            offset=0,
-            sort_by=jf['sort_by'],
-            sort_order=jf['sort_order'],
-            filters={},
-        ))
-        return self._extract_collection_values(items, group)
+        item_type = jf['item_type']
+
+        parent_id = jf.get('parent_id')
+
+        if group == 'genres':
+            if item_type in ('Audio', 'MusicAlbum'):
+                result = client.get('Items', params={
+                    'UserId': client.user_id,
+                    'IncludeItemTypes': 'MusicGenre',
+                    'Recursive': 'true',
+                    'ParentId': parent_id
+                })
+                items = result.get('Items', []) if result else []
+                return [{'Id': g.get('Id', ''), 'Name': g.get('Name', '')} for g in items if g.get('Name')]
+            return client.get_genres(parent_id=parent_id)
+        elif group == 'actors':
+            return client.get_persons(person_types='Actor')
+        elif group == 'directors':
+            return client.get_persons(person_types='Director')
+        elif group == 'studios':
+            return client.get_studios(parent_id=parent_id)
+        elif group == 'years':
+            return client.get_years(parent_id=parent_id, item_type=item_type)
+        elif group == 'tags':
+            result = client.get_filters(parent_id=parent_id, item_type=item_type)
+            tags = result.get('Tags', [])
+            return [{'Id': t, 'Name': t} for t in tags if t]
+        elif group == 'artists':
+            return client.get_artists_music(parent_id=parent_id)
+        elif group == 'albums':
+            return client.get_albums_list(parent_id=parent_id)
+        elif group == 'countries':
+            items = self._items(client.get_items(
+                item_type=item_type,
+                parent_id=jf['parent_id'],
+                limit=500,
+                offset=0,
+                sort_by=jf['sort_by'],
+                sort_order=jf['sort_order'],
+                filters={},
+            ))
+            return self._extract_collection_values(items, 'countries')
+        elif group == 'sets':
+            params = {
+                'UserId': client.user_id,
+                'IncludeItemTypes': 'BoxSet',
+                'Recursive': 'true',
+                'ParentId': parent_id
+            }
+            result = client.get('Items', params=params)
+            if result:
+                return [{'Id': s.get('Id', ''), 'Name': s.get('Name', '')}
+                        for s in result.get('Items', []) if s.get('Name')]
+            return []
+        else:
+            items = self._items(client.get_items(
+                item_type=item_type,
+                parent_id=jf['parent_id'],
+                limit=500,
+                offset=0,
+                sort_by=jf['sort_by'],
+                sort_order=jf['sort_order'],
+                filters={},
+            ))
+            return self._extract_collection_values(items, group)
 
     def get_collection_items(self, content_type, group, collection_id, params=None):
         client = self._require_client()
@@ -291,6 +349,18 @@ class JellyfinLibraryBackend:
         jf = self._query_for(content_type, params or {})
         if jf is None:
             return []
+        if group == 'countries':
+            items = self._items(client.get_items(
+                item_type=jf['item_type'],
+                parent_id=jf['parent_id'],
+                limit=0,
+                offset=0,
+                sort_by=jf['sort_by'],
+                sort_order=jf['sort_order'],
+                filters=dict(jf['filters']),
+            ))
+            return [i for i in items
+                    if collection_id in (i.get('ProductionLocations') or [])]
         filters = dict(jf['filters'])
         self._apply_collection_filter(filters, group, collection_id)
         return self._items(client.get_items(
@@ -307,11 +377,11 @@ class JellyfinLibraryBackend:
         if group == 'genres':
             filters['Genres'] = collection_id
         elif group == 'actors':
-            filters['Person'] = collection_id
-            filters['PersonTypes'] = 'Actor'
+            filters['personIds'] = collection_id
+            filters['personTypes'] = 'Actor'
         elif group == 'directors':
-            filters['Person'] = collection_id
-            filters['PersonTypes'] = 'Director'
+            filters['personIds'] = collection_id
+            filters['personTypes'] = 'Director'
         elif group == 'studios':
             filters['Studios'] = collection_id
         elif group == 'years':
@@ -340,10 +410,10 @@ class JellyfinLibraryBackend:
             return item.get('Genres') or []
         elif group == 'actors':
             return [p.get('Name') for p in (item.get('People') or [])
-                    if 'Actor' in (p.get('PersonType') or '')]
+                    if 'Actor' in (p.get('Type') or '')]
         elif group == 'directors':
             return [p.get('Name') for p in (item.get('People') or [])
-                    if 'Director' in (p.get('PersonType') or '')]
+                    if 'Director' in (p.get('Type') or '')]
         elif group == 'studios':
             return item.get('Studios') or []
         elif group == 'years':
@@ -359,6 +429,8 @@ class JellyfinLibraryBackend:
         elif group == 'albums':
             album = item.get('Album')
             return [album] if album else []
+        elif group == 'countries':
+            return item.get('ProductionLocations') or []
         return []
 
     @staticmethod
@@ -465,8 +537,8 @@ class JellyfinLibraryBackend:
             return
 
         if field in PERSON_FIELDS:
-            filters.setdefault('Person', values[0])
-            filters.setdefault('PersonTypes', [PERSON_TYPE[field]])
+            filters.setdefault('person', values[0])
+            filters.setdefault('personTypes', [PERSON_TYPE[field]])
             return
 
         param = FIELD_TO_PARAM.get(field)
@@ -545,7 +617,6 @@ class JellyfinLibraryBackend:
         guid = item.get('Id', '')
         li.setProperty('jellyfin_id', guid)
         li.setProperty('library_backend_id', 'jellyfin')
-        li.setProperty('mediatype', CONTENT_TO_MEDIATYPE.get(content_type, 'video'))
 
         name = item.get('Name') or item.get('SeriesName') or item.get('Album') or guid
         if content_type == 'episodes':
@@ -555,31 +626,12 @@ class JellyfinLibraryBackend:
                 name = f'S{int(season):02d} E{int(episode):02d} - {name}'
         li.setLabel(name)
 
-        year = item.get('ProductionYear')
-        if year:
-            li.setProperty('year', str(year))
-        rating = item.get('CommunityRating')
-        if rating is not None:
-            li.setProperty('rating', str(rating))
-            li.setProperty('votes', '1')
-        playcount = item.get('PlayCount')
-        if playcount:
-            li.setProperty('playcount', str(playcount))
-        official = item.get('OfficialRating')
-        if official:
-            li.setProperty('mpa', str(official))
-        genres = item.get('Genres')
-        if genres:
-            li.setProperty('genre', ','.join(str(g) for g in genres))
-        taglines = item.get('Taglines')
-        if taglines:
-            li.setProperty('tagline', ', '.join(str(t) for t in taglines))
-        overview = item.get('Overview')
-        if overview:
-            li.setInfo('video', {'plot': str(overview)})
-        studio = self._first(item.get('Studios'))
-        if studio:
-            li.setProperty('studio', studio)
+        music_content = content_type in ('songs', 'albums', 'artists')
+        if music_content:
+            self._apply_music_tag(li, item, content_type, name)
+        else:
+            self._apply_video_tag(li, item, content_type, name)
+        self._apply_people(li, item, music_content)
 
         path = self.item_path(item, content_type)
         if path:
@@ -590,24 +642,137 @@ class JellyfinLibraryBackend:
             li.setArt(art)
         return li
 
+    def _apply_video_tag(self, li, item, content_type, name):
+        tag = li.getVideoInfoTag()
+        if not tag:
+            return
+        tag.setTitle(name)
+        tag.setMediaType(CONTENT_TO_MEDIATYPE.get(content_type, 'video'))
+        year = item.get('ProductionYear')
+        if year:
+            tag.setYear(year)
+        rating = item.get('CommunityRating')
+        if rating is not None:
+            tag.setRating(rating)
+        official = item.get('OfficialRating')
+        if official:
+            tag.setMpaa(official)
+        genres = item.get('Genres')
+        if genres:
+            tag.setGenres([str(g) for g in genres])
+        overview = item.get('Overview')
+        if overview:
+            tag.setPlot(str(overview))
+        taglines = item.get('Taglines')
+        if taglines:
+            tag.setTagLine(', '.join(str(t) for t in taglines))
+        studios = item.get('Studios')
+        if studios:
+            tag.setStudios([s.get('Name', s) if isinstance(s, dict) else s for s in studios])
+        playcount = item.get('PlayCount')
+        if playcount:
+            tag.setPlayCount(playcount)
+        runtime = item.get('RunTimeTicks')
+        if runtime:
+            tag.setDuration(runtime // 10000000 // 60)
+
+    def _apply_music_tag(self, li, item, content_type, name):
+        tag = li.getMusicInfoTag()
+        if not tag:
+            return
+        tag.setTitle(name)
+        tag.setMediaType(CONTENT_TO_MEDIATYPE.get(content_type, 'music'))
+        year = item.get('ProductionYear')
+        if year:
+            tag.setYear(year)
+        rating = item.get('CommunityRating')
+        if rating is not None:
+            tag.setRating(rating)
+        genres = item.get('Genres')
+        if genres:
+            tag.setGenres([str(g) for g in genres])
+        playcount = item.get('PlayCount')
+        if playcount:
+            tag.setPlayCount(playcount)
+        runtime = item.get('RunTimeTicks')
+        if runtime:
+            tag.setDuration(runtime // 10000000 // 60)
+        artists = item.get('Artists')
+        if artists:
+            tag.setArtist(', '.join(str(a) for a in artists))
+        album = item.get('Album')
+        if album:
+            tag.setAlbum(album)
+        track = item.get('IndexNumber')
+        if track is not None:
+            tag.setTrack(track)
+
+    def _apply_people(self, li, item, music_content):
+        people = item.get('People') or []
+        if not people:
+            return
+        if music_content:
+            tag = li.getMusicInfoTag()
+            if tag:
+                artists = [p.get('Name', '') for p in people if p.get('Name')]
+                if artists:
+                    tag.setArtist(', '.join(artists))
+            return
+        tag = li.getVideoInfoTag()
+        if not tag:
+            return
+        directors = []
+        writers = []
+        cast = []
+        director_types = {'Director'}
+        writer_types = {'Writer', 'Screenwriter', 'Lyricist'}
+        cast_types = {'Actor', 'GuestStar'}
+        for order, person in enumerate(people):
+            pname = person.get('Name')
+            if not pname:
+                continue
+            ptype = person.get('Type') or ''
+            if ptype in director_types:
+                directors.append(pname)
+            elif ptype in writer_types:
+                writers.append(pname)
+            elif ptype in cast_types:
+                thumb = self._person_thumbnail(person)
+                cast.append(xbmc.Actor(pname, person.get('Role') or '', order, thumb))
+        if cast:
+            tag.setCast(cast)
+        if directors:
+            tag.setDirectors(directors)
+        if writers:
+            tag.setWriters(writers)
+
+    def _person_thumbnail(self, person):
+        pid = person.get('Id')
+        if not pid or not self.client:
+            return ''
+        tags = person.get('ImageTags') or {}
+        tag = tags.get('Primary')
+        if not tag:
+            return ''
+        return f'{self.client.server}/Persons/{pid}/Images/Primary?tag={tag}'
+
     def _art_for(self, item):
         guid = item.get('Id', '')
         if not guid or not self.client:
             return {}
         base = f'{self.client.server}/Items/{guid}/Images'
-        api_key = self.client.token or ''
         tags = item.get('ImageTags') or {}
-        types = item.get('ImageTypes') or []
         art = {}
-        if 'Primary' in types and tags.get('Primary'):
-            url = f'{base}/Primary?tag={tags["Primary"]}&api_key={api_key}'
+        if tags.get('Primary'):
+            url = f'{base}/Primary?tag={tags["Primary"]}'
             art['poster'] = url
             art['thumb'] = url
             art['fanart'] = url
-        if 'Backdrop' in types and tags.get('Backdrop'):
-            art['landscape'] = f'{base}/Backdrop?tag={tags["Backdrop"]}&api_key={api_key}'
-        if 'Logo' in types and tags.get('Logo'):
-            art['banner'] = f'{base}/Logo?tag={tags["Logo"]}&api_key={api_key}'
+        backdrops = item.get('BackdropImageTags') or []
+        if backdrops:
+            art['landscape'] = f'{base}/Backdrop?tag={backdrops[0]}'
+        if tags.get('Logo'):
+            art['banner'] = f'{base}/Logo?tag={tags["Logo"]}'
         return art
 
     def _stream_path(self, item):

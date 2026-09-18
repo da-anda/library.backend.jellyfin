@@ -286,6 +286,92 @@ class JellyfinClient:
         result = self.get(f'Users/{self.user_id}/Items/Latest', params=params)
         return result if result else []
     
+    def get_genres(self, parent_id=None):
+        params = {'UserId': self.user_id}
+        if parent_id:
+            params['ParentId'] = parent_id
+        result = self.get('Genres', params=params)
+        if result:
+            items = result.get('Items', []) if isinstance(result, dict) else result
+            return [{'Id': g.get('Id', ''), 'Name': g.get('Name', '')} for g in items if g.get('Name')]
+        return []
+
+    def get_persons(self, person_types=None, parent_id=None):
+        params = {
+            'UserId': self.user_id,
+            'Fields': 'PrimaryImageAspectRatio',
+            'EnableImageTypes': 'Primary',
+        }
+        if person_types:
+            params['personTypes'] = person_types
+        if parent_id:
+            params['ParentId'] = parent_id
+        result = self.get('Persons', params=params)
+        if not result:
+            return []
+        items = result.get('Items', []) if isinstance(result, dict) else result
+        return [{'Id': p.get('Id', ''), 'Name': p.get('Name', '')} for p in items if p.get('Name')]
+
+    def get_studios(self, parent_id=None):
+        params = {'UserId': self.user_id}
+        if parent_id:
+            params['ParentId'] = parent_id
+        result = self.get('Studios', params=params)
+        if result:
+            items = result.get('Items', []) if isinstance(result, dict) else result
+            return [{'Id': s.get('Id', ''), 'Name': s.get('Name', '')} for s in items if s.get('Name')]
+        return []
+
+    def get_artists_music(self, parent_id=None):
+        params = {'UserId': self.user_id}
+        if parent_id:
+            params['ParentId'] = parent_id
+        result = self.get('Artists', params=params)
+        if result:
+            items = result.get('Items', []) if isinstance(result, dict) else result
+            return [{'Id': a.get('Id', ''), 'Name': a.get('Name', '')} for a in items if a.get('Name')]
+        return []
+
+    def get_albums_list(self, parent_id=None):
+        params = {
+            'UserId': self.user_id,
+            'IncludeItemTypes': 'MusicAlbum'
+        }
+        if parent_id:
+            params['ParentId'] = parent_id
+        result = self.get('Items', params=params)
+        if result:
+            items = result.get('Items', [])
+            return [{'Id': a.get('Id', ''), 'Name': a.get('Name', '')} for a in items if a.get('Name')]
+        return []
+
+    def get_filters(self, parent_id=None, item_type=None):
+        params = {'UserId': self.user_id}
+        if parent_id:
+            params['ParentId'] = parent_id
+        if item_type:
+            params['IncludeItemTypes'] = item_type
+        result = self.get('Items/Filters', params=params)
+        return result or {}
+
+    def get_years(self, parent_id=None, item_type=None):
+        params = {'UserId': self.user_id}
+        if parent_id:
+            params['ParentId'] = parent_id
+        if item_type:
+            params['IncludeItemTypes'] = item_type
+        result = self.get('Years', params=params)
+        if result:
+            items = result.get('Items', []) if isinstance(result, dict) else result
+            years = []
+            for y in items:
+                name = y.get('Name', '')
+                if name:
+                    years.append({'Id': name, 'Name': name})
+            years.sort(key=lambda y: y['Name'], reverse=True)
+            return years
+        return []
+
     def get_play_url(self, item_id, media_source_id=None):
         if not self.server or not self.user_id:
             return None
