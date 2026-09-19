@@ -758,6 +758,15 @@ class JellyfinLibraryBackend:
             return ''
         return f'{self.client.server}/Persons/{pid}/Images/Primary?tag={tag}'
 
+    def collection_art(self, item, group):
+        if group in ('actors', 'directors'):
+            pid = item.get('Id', '')
+            tag = item.get('PrimaryImageTag', '')
+            if pid and tag and self.client:
+                url = f'{self.client.server}/Persons/{pid}/Images/Primary?tag={tag}'
+                return {'poster': url, 'thumb': url}
+        return {}
+
     def _art_for(self, item):
         guid = item.get('Id', '')
         if not guid or not self.client:

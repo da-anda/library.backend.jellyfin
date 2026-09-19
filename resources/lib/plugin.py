@@ -78,6 +78,9 @@ def add_collection_nodes(handle, items, content_type, group, backend):
         listitem.setProperty('isFolder', 'true')
         path = 'media://{}/{}/{}/{}'.format(backend.get_identifier(), section, group, value)
         listitem.setPath(path)
+        art = backend.collection_art(item, group)
+        if art:
+            listitem.setArt(art)
         tuples.append((path, listitem, True))
     if tuples:
         xbmcplugin.addDirectoryItems(handle, tuples)

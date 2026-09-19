@@ -310,7 +310,9 @@ class JellyfinClient:
         if not result:
             return []
         items = result.get('Items', []) if isinstance(result, dict) else result
-        return [{'Id': p.get('Id', ''), 'Name': p.get('Name', '')} for p in items if p.get('Name')]
+        return [{'Id': p.get('Id', ''), 'Name': p.get('Name', ''),
+                 'PrimaryImageTag': (p.get('ImageTags') or {}).get('Primary', '')}
+                for p in items if p.get('Name')]
 
     def get_studios(self, parent_id=None):
         params = {'UserId': self.user_id}
