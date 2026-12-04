@@ -77,6 +77,8 @@ def add_collection_nodes(handle, items, content_type, group, backend):
         listitem = xbmcgui.ListItem(name)
         listitem.setProperty('isFolder', 'true')
         path = 'media://{}/{}/{}/{}'.format(backend.get_identifier(), section, group, value)
+        if name:
+            path = '{}/{}'.format(path, urllib.parse.quote(name, safe=''))
         listitem.setPath(path)
         art = backend.collection_art(item, group)
         if art:
