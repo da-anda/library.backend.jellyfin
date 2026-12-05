@@ -394,6 +394,15 @@ class JellyfinClient:
                               params={'userId': self.user_id}, data=data)
         return result is not None
 
+    def get_remote_images(self, item_id, image_type):
+        result = self.get(f'Items/{item_id}/RemoteImages', params={'type': image_type})
+        return [i.get('Url') for i in (result or {}).get('Images', []) if i.get('Url')]
+
+    def download_remote_image(self, item_id, image_type, url):
+        result = self.request('POST', f'Items/{item_id}/RemoteImages/Download',
+                              params={'type': image_type, 'imageUrl': url})
+        return result is not None
+
     def set_favorite(self, item_id, favorite=True):
         if not self.user_id:
             return False

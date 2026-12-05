@@ -6,7 +6,8 @@ xbmcplugin.addDirectoryItems(). Every item names its Jellyfin id in the "id" pro
 Actions:
   identify  one item whose "id" property is this instance's id: server id and user
   list      kind, role, of, parent, parentkind, parentrole, query, sortby, sortorder, start, end
-  update    type, id and what changed: playcount, lastplayed, resume, total, userrating
+  update    type, id and what changed: playcount, lastplayed, resume, total, userrating, art.<type>
+  art       type, id, arttype: an item per image to choose from, its path the image
 """
 import os
 import re
@@ -166,6 +167,21 @@ def list_items(handle, params, backend):
     return True
 
 
+# Kodi art type -> Jellyfin image type
+IMAGE_TYPE_OF = {'poster': 'Primary', 'thumb': 'Primary', 'fanart': 'Backdrop',
+                 'landscape': 'Backdrop', 'banner': 'Banner', 'clearlogo': 'Logo'}
+
+
+def art_candidates(handle, params, backend):
+    client = backend._require_client()
+    image_type = IMAGE_TYPE_OF.get(params.get('arttype', ''))
+    if not client or not image_type:
+        return False
+    urls = client.get_remote_images(params.get('id', ''), image_type)
+    xbmcplugin.addDirectoryItems(handle, [(u, xbmcgui.ListItem(u), False) for u in urls], len(urls))
+    return True
+
+
 def update_item(params, backend):
     client = backend._require_client()
     if not client:
@@ -177,6 +193,10 @@ def update_item(params, backend):
     if 'resume' in params:
         ticks = int(max(float(params['resume']), 0) * 10000000)
         ok = client.set_user_data(item_id, {'PlaybackPositionTicks': ticks}) and ok
+    for key, url in params.items():
+        image_type = IMAGE_TYPE_OF.get(key[4:]) if key.startswith('art.') else None
+        if image_type:
+            ok = client.download_remote_image(item_id, image_type, url) and ok
     if 'userrating' in params:
         ok = client.set_user_data(item_id, {'Rating': float(params['userrating'])}) and ok
     return ok
@@ -207,6 +227,8 @@ def main():
             succeeded = list_items(handle, params, backend)
         elif action == 'update':
             succeeded = update_item(params, backend)
+        elif action == 'art':
+            succeeded = art_candidates(handle, params, backend)
         else:
             log(f'Unknown action: {action}', xbmc.LOGERROR)
             succeeded = False
