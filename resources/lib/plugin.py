@@ -1,11 +1,21 @@
-import sys
+"""Entry point Kodi runs for the library backend protocol.
+
+Kodi calls plugin://library.backend.jellyfin/?action=<action>&... and reads the answer from
+xbmcplugin.addDirectoryItems(). Every item names its Jellyfin id in the "id" property.
+
+Actions:
+  identify  one item whose "id" property is this instance's id: server id and user
+  list      kind, role, of, parent, parentkind, parentrole, query, sortby, sortorder, start, end
+"""
 import os
+import re
+import sys
 import urllib.parse
 
 import xbmc
-import xbmcplugin
 import xbmcaddon
 import xbmcgui
+import xbmcplugin
 
 ADDON = xbmcaddon.Addon()
 ADDON_ID = ADDON.getAddonInfo('id')
@@ -19,85 +29,146 @@ def log(msg, level=xbmc.LOGDEBUG):
     xbmc.log(f'[{ADDON_ID}] {msg}', level)
 
 
-def parse_query(argv):
-    if not argv:
-        return {}
-    query = argv.lstrip('?')
-    params = {}
-    for pair in query.split('&'):
-        if not pair:
-            continue
-        if '=' in pair:
-            key, value = pair.split('=', 1)
-        else:
-            key, value = pair, ''
-        params[key] = urllib.parse.unquote(value)
-    return params
+# Kodi media type -> the add-on's content type
+CONTENT_OF = {
+    'movie': 'movies',
+    'tvshow': 'tvshows',
+    'season': 'seasons',
+    'episode': 'episodes',
+    'musicvideo': 'musicvideos',
+    'song': 'songs',
+    'album': 'albums',
+    'artist': 'artists',
+}
 
-
-CONTENT_NAME = {
-    'movies': 'movies',
-    'tvshows': 'tvshows',
-    'seasons': 'seasons',
-    'episodes': 'episodes',
-    'musicvideos': 'musicvideos',
-    'songs': 'songs',
-    'albums': 'albums',
-    'artists': 'artists',
+# Kind of a collection node (and the role of a person) -> the add-on's group
+GROUP_OF = {
+    ('genre', ''): 'genres',
+    ('studio', ''): 'studios',
+    ('tag', ''): 'tags',
+    ('set', ''): 'sets',
+    ('country', ''): 'countries',
+    ('year', ''): 'years',
+    ('person', 'actor'): 'actors',
+    ('person', 'director'): 'directors',
+    ('person', 'artist'): 'artists',
+    ('album', ''): 'albums',
 }
 
 
-def add_items(handle, items, content_type, backend):
-    if not items:
-        return
-    content = CONTENT_NAME.get(content_type)
-    if content:
-        try:
-            xbmcplugin.setContent(handle, content)
-        except Exception:
-            pass
+def group_of(kind, role):
+    return GROUP_OF.get((kind, role if kind == 'person' else ''))
+
+
+def parse_query(argv):
+    return dict(urllib.parse.parse_qsl(argv.lstrip('?'), keep_blank_values=True))
+
+
+def backend_params(params):
+    """The add-on's query parameters from Kodi's request."""
+    out = {}
+    if params.get('query'):
+        out['filter'] = params['query']
+    if params.get('sortby'):
+        out['sortBy'] = params['sortby']
+        out['sortOrder'] = params.get('sortorder', 'ascending')
+    if params.get('end'):
+        start = int(params.get('start') or 0)
+        out['offset'] = str(start)
+        out['limit'] = str(int(params['end']) - start)
+    return out
+
+
+def instance_id(backend):
+    """Server id and user, as Kodi allows them in an instance id."""
+    client = backend._require_client()
+    if not client:
+        return None
+    info = client.get_public_info() or {}
+    server = info.get('Id') or ''
+    if not server:
+        return None
+    raw = f'{server}.{client.user_id or ""}'.lower()
+    return re.sub(r'[^a-z0-9._-]', '', raw)[:64] or None
+
+
+def add_media(handle, items, content_type, backend):
     folder = backend.is_folder(content_type)
     tuples = []
     for item in items:
-        listitem = backend.to_listitem(item, content_type)
-        url = backend.item_path(item, content_type)
-        tuples.append((url, listitem, folder))
-    if tuples:
-        xbmcplugin.addDirectoryItems(handle, tuples)
+        li = backend.to_listitem(item, content_type)
+        li.setProperty('id', item.get('Id', ''))
+        url = backend.item_path(item, content_type) if not folder else \
+            f'plugin://{ADDON_ID}/?action=list&id={item.get("Id", "")}'
+        if not folder:
+            li.setProperty('IsPlayable', 'true')
+        tuples.append((url, li, folder))
+    xbmcplugin.addDirectoryItems(handle, tuples, len(tuples))
+    if content_type in CONTENT_OF.values():
+        xbmcplugin.setContent(handle, content_type)
 
 
-def add_collection_nodes(handle, items, content_type, group, backend):
-    if not items:
-        return
-    section = backend.content_section(content_type)
+def add_collections(handle, items, group, backend):
     tuples = []
     for item in items:
         name = item.get('Name', '')
-        value = item.get('Id', '')
-        listitem = xbmcgui.ListItem(name)
-        listitem.setProperty('isFolder', 'true')
-        path = 'media://{}/{}/{}/{}'.format(backend.get_identifier(), section, group, value)
-        if name:
-            path = '{}/{}'.format(path, urllib.parse.quote(name, safe=''))
-        listitem.setPath(path)
+        value = item.get('Id', '') or name
+        li = xbmcgui.ListItem(name)
+        li.setProperty('id', str(value))
         art = backend.collection_art(item, group)
         if art:
-            listitem.setArt(art)
-        tuples.append((path, listitem, True))
-    if tuples:
-        xbmcplugin.addDirectoryItems(handle, tuples)
+            li.setArt(art)
+        tuples.append((f'plugin://{ADDON_ID}/?action=list&id={value}', li, True))
+    xbmcplugin.addDirectoryItems(handle, tuples, len(tuples))
+
+
+def list_items(handle, params, backend):
+    kind = params.get('kind', '')
+    role = params.get('role', '')
+    of = params.get('of', '')
+    parent = params.get('parent', '')
+    parent_kind = params.get('parentkind', '')
+    parent_role = params.get('parentrole', '')
+    query = backend_params(params)
+
+    group = group_of(kind, role)
+    if group and kind != of:
+        add_collections(handle, backend.get_collection_list(CONTENT_OF.get(of, ''), group), group,
+                        backend)
+        return True
+
+    content_type = CONTENT_OF.get(kind)
+    if not content_type:
+        log(f'Cannot list {kind}', xbmc.LOGWARNING)
+        return False
+
+    if not parent:
+        add_media(handle, backend.get_media(content_type, query), content_type, backend)
+        return True
+
+    if parent_kind in ('tvshow', 'season', 'album', 'artist'):
+        if parent_kind == 'artist':
+            query['filter'] = ''
+            items = backend.get_collection_items(content_type, 'artists', parent, query)
+        else:
+            query['parentId'] = parent
+            items = backend.get_media(content_type, query)
+        add_media(handle, items, content_type, backend)
+        return True
+
+    parent_group = group_of(parent_kind, parent_role)
+    if not parent_group:
+        log(f'Cannot list {kind} of a {parent_kind}', xbmc.LOGWARNING)
+        return False
+    add_media(handle, backend.get_collection_items(content_type, parent_group, parent, query),
+              content_type, backend)
+    return True
 
 
 def main():
     handle = int(sys.argv[1]) if len(sys.argv) > 1 else -1
     params = parse_query(sys.argv[2] if len(sys.argv) > 2 else '')
-
     action = params.get('action', '')
-    content_type = params.get('type', '')
-
-    if not action:
-        xbmcplugin.endOfDirectory(handle, False)
-        return
 
     try:
         from backend import JellyfinLibraryBackend
@@ -108,42 +179,20 @@ def main():
             xbmcplugin.endOfDirectory(handle, False)
             return
 
-        if action == 'get_media':
-            collection_type = params.get('collectionType', '')
-            collection_id = params.get('collectionId', '')
-            if collection_type and collection_id:
-                items = backend.get_collection_items(content_type, collection_type, collection_id, params)
-                add_items(handle, items, content_type, backend)
-            else:
-                group = backend.extract_group(params.get('filter', ''))
-                if group:
-                    items = backend.get_collection_list(content_type, group)
-                    add_collection_nodes(handle, items, content_type, group, backend)
-                else:
-                    items = backend.get_media(content_type, params)
-                    add_items(handle, items, content_type, backend)
-        elif action == 'get_media_count':
-            count = backend.get_media_count(content_type, params)
-            item = xbmcgui.ListItem()
-            item.setLabel('total')
-            item.setProperty('total', str(count))
-            xbmcplugin.addDirectoryItems(handle, [('', item, False)])
-        elif action == 'get_media_by_id':
-            items = backend.get_media_by_id(content_type, params.get('id', ''))
-            add_items(handle, items, content_type, backend)
-        elif action == 'search':
-            items = backend.search(content_type, params.get('query', ''), params)
-            add_items(handle, items, content_type, backend)
+        if action == 'identify':
+            declared = instance_id(backend)
+            if declared:
+                li = xbmcgui.ListItem(backend.get_name())
+                li.setProperty('id', declared)
+                xbmcplugin.addDirectoryItems(handle, [('', li, False)], 1)
+            succeeded = declared is not None
+        elif action == 'list':
+            succeeded = list_items(handle, params, backend)
         else:
             log(f'Unknown action: {action}', xbmc.LOGERROR)
-            xbmcplugin.endOfDirectory(handle, False)
-            return
+            succeeded = False
+        xbmcplugin.endOfDirectory(handle, succeeded)
 
-        xbmcplugin.endOfDirectory(handle, True)
-
-    except ImportError as e:
-        log(f'Import error: {e}', xbmc.LOGWARNING)
-        xbmcplugin.endOfDirectory(handle, False)
     except Exception as e:
         log(f'Plugin error: {e}', xbmc.LOGERROR)
         import traceback
