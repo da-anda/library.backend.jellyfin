@@ -9,6 +9,8 @@ Actions:
   update    type, id and what changed: playcount, lastplayed, resume, total, userrating, art.<type>,
             title, sorttitle
   art       type, id, arttype: an item per image to choose from, its path the image
+  refresh   type, id: refresh the item's metadata on the server
+  delete    type, id: delete the item on the server
 """
 import os
 import re
@@ -237,6 +239,12 @@ def main():
             succeeded = update_item(params, backend)
         elif action == 'art':
             succeeded = art_candidates(handle, params, backend)
+        elif action in ('refresh', 'delete'):
+            client = backend._require_client()
+            item_id = params.get('id', '')
+            succeeded = bool(client and item_id and
+                             (client.refresh_item(item_id) if action == 'refresh'
+                              else client.delete_item(item_id)) is not None)
         else:
             log(f'Unknown action: {action}', xbmc.LOGERROR)
             succeeded = False
