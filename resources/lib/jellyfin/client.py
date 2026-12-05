@@ -386,6 +386,14 @@ class JellyfinClient:
         result = self.request(method, f'Users/{self.user_id}/PlayedItems/{item_id}')
         return result is not None
     
+    def set_user_data(self, item_id, data):
+        """Updates the user's data of an item: PlaybackPositionTicks, Rating, ..."""
+        if not self.user_id:
+            return False
+        result = self.request('POST', f'UserItems/{item_id}/UserData',
+                              params={'userId': self.user_id}, data=data)
+        return result is not None
+
     def set_favorite(self, item_id, favorite=True):
         if not self.user_id:
             return False

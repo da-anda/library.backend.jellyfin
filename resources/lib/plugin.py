@@ -6,6 +6,7 @@ xbmcplugin.addDirectoryItems(). Every item names its Jellyfin id in the "id" pro
 Actions:
   identify  one item whose "id" property is this instance's id: server id and user
   list      kind, role, of, parent, parentkind, parentrole, query, sortby, sortorder, start, end
+  update    type, id and what changed: playcount, lastplayed, resume, total
 """
 import os
 import re
@@ -165,6 +166,20 @@ def list_items(handle, params, backend):
     return True
 
 
+def update_item(params, backend):
+    client = backend._require_client()
+    if not client:
+        return False
+    item_id = params.get('id', '')
+    ok = True
+    if 'playcount' in params:
+        ok = client.set_played(item_id, int(params['playcount']) > 0) and ok
+    if 'resume' in params:
+        ticks = int(max(float(params['resume']), 0) * 10000000)
+        ok = client.set_user_data(item_id, {'PlaybackPositionTicks': ticks}) and ok
+    return ok
+
+
 def main():
     handle = int(sys.argv[1]) if len(sys.argv) > 1 else -1
     params = parse_query(sys.argv[2] if len(sys.argv) > 2 else '')
@@ -188,6 +203,8 @@ def main():
             succeeded = declared is not None
         elif action == 'list':
             succeeded = list_items(handle, params, backend)
+        elif action == 'update':
+            succeeded = update_item(params, backend)
         else:
             log(f'Unknown action: {action}', xbmc.LOGERROR)
             succeeded = False
