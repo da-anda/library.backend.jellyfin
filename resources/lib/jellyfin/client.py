@@ -394,6 +394,14 @@ class JellyfinClient:
                               params={'userId': self.user_id}, data=data)
         return result is not None
 
+    def update_item_fields(self, item_id, fields):
+        """Changes fields of an item's metadata: Name, SortName, ..."""
+        item = self.get_item(item_id)
+        if not item:
+            return False
+        item.update(fields)
+        return self.request('POST', f'Items/{item_id}', data=item) is not None
+
     def get_remote_images(self, item_id, image_type):
         result = self.get(f'Items/{item_id}/RemoteImages', params={'type': image_type})
         return [i.get('Url') for i in (result or {}).get('Images', []) if i.get('Url')]

@@ -6,7 +6,8 @@ xbmcplugin.addDirectoryItems(). Every item names its Jellyfin id in the "id" pro
 Actions:
   identify  one item whose "id" property is this instance's id: server id and user
   list      kind, role, of, parent, parentkind, parentrole, query, sortby, sortorder, start, end
-  update    type, id and what changed: playcount, lastplayed, resume, total, userrating, art.<type>
+  update    type, id and what changed: playcount, lastplayed, resume, total, userrating, art.<type>,
+            title, sorttitle
   art       type, id, arttype: an item per image to choose from, its path the image
 """
 import os
@@ -197,6 +198,13 @@ def update_item(params, backend):
         image_type = IMAGE_TYPE_OF.get(key[4:]) if key.startswith('art.') else None
         if image_type:
             ok = client.download_remote_image(item_id, image_type, url) and ok
+    fields = {}
+    if 'title' in params:
+        fields['Name'] = params['title']
+    if 'sorttitle' in params:
+        fields['ForcedSortName'] = params['sorttitle']
+    if fields:
+        ok = client.update_item_fields(item_id, fields) and ok
     if 'userrating' in params:
         ok = client.set_user_data(item_id, {'Rating': float(params['userrating'])}) and ok
     return ok
