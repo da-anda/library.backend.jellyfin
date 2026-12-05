@@ -3,7 +3,7 @@
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
   </requires>
-  <extension point="kodi.library.backend" library="resources/lib/plugin.py" sections="video music" capabilities="playstate resume"/>
+  <extension point="kodi.library.backend" library="resources/lib/plugin.py" sections="video music" capabilities="playstate resume userrating"/>
   <extension point="xbmc.python.script" library="resources/lib/main.py"/>
   <extension point="xbmc.addon.metadata">
     <assets>

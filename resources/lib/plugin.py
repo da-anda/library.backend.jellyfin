@@ -6,7 +6,7 @@ xbmcplugin.addDirectoryItems(). Every item names its Jellyfin id in the "id" pro
 Actions:
   identify  one item whose "id" property is this instance's id: server id and user
   list      kind, role, of, parent, parentkind, parentrole, query, sortby, sortorder, start, end
-  update    type, id and what changed: playcount, lastplayed, resume, total
+  update    type, id and what changed: playcount, lastplayed, resume, total, userrating
 """
 import os
 import re
@@ -177,6 +177,8 @@ def update_item(params, backend):
     if 'resume' in params:
         ticks = int(max(float(params['resume']), 0) * 10000000)
         ok = client.set_user_data(item_id, {'PlaybackPositionTicks': ticks}) and ok
+    if 'userrating' in params:
+        ok = client.set_user_data(item_id, {'Rating': float(params['userrating'])}) and ok
     return ok
 
 
