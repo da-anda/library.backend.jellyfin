@@ -1,9 +1,17 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="library.backend.jellyfin" name="Jellyfin Library Backend" version="1.0.1" provider-name="Team Kodi">
+<addon id="library.backend.jellyfin" name="Jellyfin library backend" version="2.0.0" provider-name="Team Kodi">
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
   </requires>
-  <extension point="kodi.library.backend" library="resources/lib/plugin.py" sections="video music" capabilities="playstate resume userrating chooseart editdetails refresh delete"/>
+  <extension point="kodi.library.backend" content="movies tvshows musicvideos music">
+    <capability type="playstate"/>
+    <capability type="userrating"/>
+    <capability type="chooseart" upload="true"/>
+    <capability type="editdetails"/>
+    <capability type="refresh"/>
+    <capability type="delete"/>
+  </extension>
+  <extension point="xbmc.service" library="service.py"/>
   <extension point="xbmc.python.script" library="resources/lib/main.py"/>
   <extension point="xbmc.addon.metadata">
     <assets>
@@ -13,9 +21,8 @@
     <license>GPL-2.0-or-later</license>
     <forum>https://forum.kodi.tv</forum>
     <website>https://jellyfin.org</website>
-    <source>https://github.com/jellyfin/jellyfin-kodi</source>
-    <summary lang="en_GB">Integrate Jellyfin media library into Kodi</summary>
-    <description lang="en_GB">This add-on provides a library backend that connects to a Jellyfin server, allowing you to browse and play your Jellyfin media library directly within Kodi's native library interface.</description>
-    <disclaimer lang="en_GB">Requires a running Jellyfin server. This add-on connects to your Jellyfin server using the configured credentials.</disclaimer>
+    <summary lang="en_GB">Shows a Jellyfin server's library in Kodi's library</summary>
+    <description lang="en_GB">Shows the movies, TV shows, music videos and music of a Jellyfin server in Kodi's library, plays them from the server and stores watched state, ratings, artwork and edits there. Enter the server's address and your user in the settings.</description>
+    <disclaimer lang="en_GB">Requires a running Jellyfin server.</disclaimer>
   </extension>
 </addon>

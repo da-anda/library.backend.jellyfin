@@ -21,7 +21,7 @@ msgid "Integrate Jellyfin media library into Kodi"
 msgstr ""
 
 msgctxt "Addon Description"
-msgid "This add-on provides a library backend that connects to a Jellyfin server, allowing you to browse and play your Jellyfin media library directly within Kodi's native library interface."
+msgid "Shows the movies, TV shows, music videos and music of a Jellyfin server in Kodi's library, plays them from the server and stores watched state, ratings, artwork and edits there."
 msgstr ""
 
 msgctxt "Addon Disclaimer"
@@ -34,10 +34,6 @@ msgstr ""
 
 msgctxt "#30001"
 msgid "Server Address"
-msgstr ""
-
-msgctxt "#30002"
-msgid "Server Name"
 msgstr ""
 
 msgctxt "#30003"
@@ -60,34 +56,6 @@ msgctxt "#30007"
 msgid "Connection Timeout (seconds)"
 msgstr ""
 
-msgctxt "#30010"
-msgid "Libraries"
-msgstr ""
-
-msgctxt "#30011"
-msgid "Sync Movies"
-msgstr ""
-
-msgctxt "#30012"
-msgid "Sync TV Shows"
-msgstr ""
-
-msgctxt "#30013"
-msgid "Sync Music"
-msgstr ""
-
-msgctxt "#30014"
-msgid "Sync Music Videos"
-msgstr ""
-
-msgctxt "#30020"
-msgid "Selected Libraries"
-msgstr ""
-
-msgctxt "#30030"
-msgid "Backend Priority"
-msgstr ""
-
 msgctxt "#30040"
 msgid "Advanced"
 msgstr ""
@@ -104,60 +72,12 @@ msgctxt "#30043"
 msgid "User ID"
 msgstr ""
 
-msgctxt "#30100"
-msgid "Connect"
-msgstr ""
-
-msgctxt "#30101"
-msgid "Refresh Libraries"
-msgstr ""
-
-msgctxt "#30102"
-msgid "Select Libraries"
-msgstr ""
-
-msgctxt "#30103"
-msgid "Disconnect"
-msgstr ""
-
 msgctxt "#30104"
 msgid "Test Connection"
 msgstr ""
 
-msgctxt "#30200"
-msgid "Error"
-msgstr ""
-
-msgctxt "#30201"
-msgid "Not connected to Jellyfin server"
-msgstr ""
-
 msgctxt "#30202"
 msgid "Could not connect to server"
-msgstr ""
-
-msgctxt "#30203"
-msgid "Authentication failed"
-msgstr ""
-
-msgctxt "#30204"
-msgid "Connected to"
-msgstr ""
-
-msgctxt "#30205"
-msgid "No libraries found on Jellyfin server"
-msgstr ""
-
-msgctxt "#30206"
-msgid "Select Libraries to Sync"
-msgstr ""
-
-msgctxt "#30207"
-msgid "Selected {0} libraries"
-msgstr ""
-
-msgctxt "#30208"
-msgid "All Libraries"
 msgstr ""
 
 msgctxt "#30209"

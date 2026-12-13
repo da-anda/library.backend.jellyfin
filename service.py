@@ -1,0 +1,365 @@
+"""A library backend showing a Jellyfin server's movies, TV shows, music videos and music.
+
+It answers what maps onto Jellyfin's /Items parameters and refuses the rest. Play state, user
+ratings, artwork, titles, refreshing and removing go to the server. Items play from the server's
+static streams, and art is given relative to the server, so the token only reaches Kodi through
+describeAccess() and resolveSource(). The server's websocket messages tell Kodi what changed there.
+"""
+import os
+import re
+import socket
+import sys
+import threading
+import time
+
+import kodilibrary
+import xbmc
+import xbmcaddon
+import xbmcvfs
+
+ADDON = xbmcaddon.Addon()
+sys.path.insert(0, os.path.join(xbmcvfs.translatePath(ADDON.getAddonInfo('path')), 'resources',
+                                'lib'))
+
+import art  # noqa: E402
+from jellyfin.client import TICKS, ApiError, Client, Unreachable, new_device_id, \
+    server_url  # noqa: E402
+from jellyfin.websocket import Closed, WebSocket  # noqa: E402
+from listing import JELLYFIN_TYPES, KODI_TYPES, Lister  # noqa: E402
+
+CONTENT_TYPES = ('movies', 'tvshows', 'musicvideos', 'music')
+# How often it checks whether the server can be reached while the websocket is down, in seconds
+CHECK_INTERVAL = 60
+# How long a change the backend stored itself isn't reported again when the server announces it
+OWN_WRITE_SECONDS = 10
+
+
+def log(message, level=xbmc.LOGINFO):
+    xbmc.log(f'[library.backend.jellyfin] {message}', level)
+
+
+def read_settings():
+    addon = xbmcaddon.Addon()
+    device_id = addon.getSetting('device_id')
+    if not device_id:
+        device_id = new_device_id()
+        addon.setSetting('device_id', device_id)
+    return {'server': server_url(addon.getSetting('server_address'),
+                                 addon.getSettingBool('use_https')),
+            'username': addon.getSetting('username'), 'password': addon.getSetting('password'),
+            'verify_ssl': addon.getSettingBool('verify_ssl'),
+            'timeout': addon.getSettingInt('connect_timeout') or 10,
+            'device_id': device_id, 'token': addon.getSetting('access_token'),
+            'user_id': addon.getSetting('user_id')}
+
+
+def instance_of(settings):
+    """The instance id of a configured server: its address and the user."""
+    address = settings['server'].split('://', 1)[-1] if settings['server'] else 'unconfigured'
+    name = f'{address}.{settings["username"]}' if settings['username'] else address
+    return re.sub(r'[^a-z0-9._-]', '-', name.lower())[:64]
+
+
+class Backend(kodilibrary.Backend):
+    def __init__(self):
+        super().__init__()
+        self.online = True
+        self.own_writes = {}
+        self.lock = threading.Lock()
+        self.configure()
+
+    def configure(self):
+        self.settings = read_settings()
+        s = self.settings
+        self.client = Client(s['server'], s['device_id'], s['token'], s['user_id'],
+                             s['verify_ssl'], s['timeout'])
+        self.lister = Lister(self.client)
+
+    # Connection
+
+    def sign_in(self):
+        """Signs in with the stored token, or with the user name and password; True if signed in."""
+        if self.client.token and self.client.ping():
+            return True
+        if not self.settings['username']:
+            return False
+        try:
+            self.client.authenticate(self.settings['username'], self.settings['password'])
+        except (Unreachable, ApiError) as e:
+            log(f'can\'t sign in: {e}', xbmc.LOGWARNING)
+            return False
+        addon = xbmcaddon.Addon()
+        addon.setSetting('access_token', self.client.token)
+        addon.setSetting('user_id', self.client.user_id)
+        log(f'signed in as {self.settings["username"]}')
+        # Art Kodi reads with the old token would be refused
+        self.notifyAccessChanged()
+        return True
+
+    def set_online(self, online):
+        if online == self.online:
+            return
+        self.online = online
+        log(f'server {"reachable" if online else "unreachable"}')
+        self.notifyState(online)
+        if online:
+            # Kodi learns again what there is; the server may have changed meanwhile
+            for content_type in CONTENT_TYPES:
+                self.notifyContentChanged(content_type)
+
+    def check(self):
+        self.set_online(self.sign_in())
+
+    def _call(self, function, *args, **kwargs):
+        try:
+            return function(*args, **kwargs)
+        except Unreachable as e:
+            log(f'server unreachable: {e}', xbmc.LOGWARNING)
+            self.set_online(False)
+            raise RuntimeError(f'server unreachable: {e}') from e
+        except ApiError as e:
+            raise RuntimeError(f'the server refused: {e}') from e
+
+    def _stored(self, reference, aspects):
+        """Reports a change it stored, and keeps the server's announcement of it from being
+        reported again."""
+        with self.lock:
+            self.own_writes[reference.getId()] = time.monotonic()
+        self.notifyChanged([reference], aspects)
+
+    def is_own_write(self, item_id):
+        with self.lock:
+            stored = self.own_writes.get(item_id)
+            return stored is not None and time.monotonic() - stored < OWN_WRITE_SECONDS
+
+    # Reading
+
+    def list(self, request):
+        result = self._call(self.lister.answer, request)
+        parent = request.getParent()
+        log(f'list {request.getKind()} of {request.getMediaType()}, parent '
+            f'{parent.getType() + "/" + parent.getId() if parent else None}, '
+            f'query {request.getQuery()!r}, sort {request.getSort().getField()!r}, '
+            f'page {request.getStart()}..{request.getEnd()}, ids {request.getIds()}: {result}',
+            xbmc.LOGDEBUG)
+
+    def getItem(self, request):
+        reference = request.getReference()
+        item = self._call(self.lister.item_of, reference.getType(), reference.getId(),
+                          request.getDetails())
+        if item:
+            request.setItem(item)
+
+    def resolveSource(self, request):
+        reference = request.getReference()
+        if reference.getType() not in ('movie', 'episode', 'musicvideo', 'song'):
+            return
+        entry = self._call(self.client.item, reference.getId())
+        if not entry:
+            log(f'resolve {reference.getType()}/{reference.getId()}: gone', xbmc.LOGWARNING)
+            return
+        if entry.get('VideoType') in ('Dvd', 'BluRay'):
+            # A disc folder can't be streamed as one file
+            log(f'resolve {reference.getType()}/{reference.getId()}: a disc folder, not playable',
+                xbmc.LOGWARNING)
+            return
+        media = 'Audio' if reference.getType() == 'song' else 'Videos'
+        url = self.client.url(f'{media}/{reference.getId()}/stream',
+                              {'static': True, 'mediaSourceId': request.getSourceId(),
+                               'deviceId': self.client.device_id})
+        request.setUrl(url)
+        request.setHeaders(self.client.headers())
+        log(f'resolve {reference.getType()}/{reference.getId()}: {url}')
+
+    def describeAccess(self, request):
+        request.setBaseUrl(self.client.server + '/')
+        request.setHeaders(self.client.headers())
+
+    # Writing
+
+    def update(self, reference, changes):
+        item_id = reference.getId()
+        aspects = []
+        user_data = {}
+        if changes.hasPlayCount():
+            user_data['PlayCount'] = changes.getPlayCount()
+            user_data['Played'] = changes.getPlayCount() > 0
+        if changes.hasLastPlayed():
+            user_data['LastPlayedDate'] = changes.getLastPlayed() or None
+        if changes.hasResumePoint():
+            user_data['PlaybackPositionTicks'] = int(changes.getResumePosition() * TICKS)
+        if user_data:
+            aspects.append('playstate')
+        if changes.hasUserRating():
+            user_data['Rating'] = changes.getUserRating()
+            aspects.append('userrating')
+        if user_data:
+            self._call(self.client.post, f'UserItems/{item_id}/UserData', user_data,
+                       userId=self.client.user_id)
+
+        art_types = changes.getArtTypes()
+        for art_type in art_types:
+            self._call(art.store, self.client, item_id, art_type, changes.getArt(art_type),
+                       changes.isArtFile(art_type))
+        if art_types:
+            aspects.append('chooseart')
+
+        if changes.hasTitle() or changes.hasSortTitle():
+            entry = self._call(self.client.item, item_id)
+            if not entry:
+                raise RuntimeError(f'no item {item_id}')
+            if changes.hasTitle():
+                entry['Name'] = changes.getTitle()
+            if changes.hasSortTitle():
+                entry['ForcedSortName'] = changes.getSortTitle()
+            self._call(self.client.post, f'Items/{item_id}', entry)
+            aspects.append('editdetails')
+
+        log(f'update {reference.getType()}/{item_id}: {", ".join(aspects)}')
+        self._stored(reference, aspects)
+
+    def refresh(self, reference):
+        self._call(self.client.post, f'Items/{reference.getId()}/Refresh',
+                   metadataRefreshMode='FullRefresh', imageRefreshMode='FullRefresh',
+                   replaceAllMetadata=False, replaceAllImages=False)
+        # The server refreshes in the background and announces the changed item
+        log(f'refresh {reference.getType()}/{reference.getId()}')
+
+    def remove(self, reference):
+        self._call(self.client.delete, f'Items/{reference.getId()}')
+        log(f'remove {reference.getType()}/{reference.getId()}')
+        with self.lock:
+            self.own_writes[reference.getId()] = time.monotonic()
+        self.notifyRemoved([reference])
+
+    def listArtTypes(self, request):
+        for art_type in art.art_types(request.getReference().getType()):
+            request.addArtType(art_type)
+
+    def listArt(self, request):
+        reference = request.getReference()
+        count = self._call(art.choices, self.client, reference.getId(), request.getArtType(),
+                           request.getFolder(), request)
+        log(f'art {request.getArtType()} of {reference.getType()}/{reference.getId()}'
+            f'{" from " + request.getFolder() if request.getFolder() else ""}: {count} images')
+
+
+class Announcements:
+    """Tells Kodi what the server announces over its websocket: changed play state, added,
+    changed and removed items. Checks whether the server can be reached while it can't listen."""
+
+    def __init__(self, backend, monitor):
+        self.backend = backend
+        self.monitor = monitor
+        self.restart = threading.Event()
+
+    def run(self):
+        while not self.monitor.abortRequested():
+            self.restart.clear()
+            backend = self.backend
+            backend.check()
+            if backend.online:
+                try:
+                    self.listen(backend)
+                except (OSError, Closed) as e:
+                    log(f'websocket: {e}', xbmc.LOGDEBUG)
+                backend.check()
+            if self.monitor.waitForAbort(1 if self.restart.is_set() else CHECK_INTERVAL):
+                break
+
+    def listen(self, backend):
+        client = backend.client
+        ws = WebSocket(client.websocket_url(), backend.settings['verify_ssl'],
+                       backend.settings['timeout'])
+        log('listening to the server')
+        keep_alive, last_sent = 30, time.monotonic()
+        ws.settimeout(1)
+        try:
+            while not self.monitor.abortRequested() and not self.restart.is_set():
+                if time.monotonic() - last_sent > keep_alive:
+                    ws.send_json({'MessageType': 'KeepAlive'})
+                    last_sent = time.monotonic()
+                try:
+                    message = ws.receive_json()
+                except socket.timeout:
+                    continue
+                kind, data = message.get('MessageType'), message.get('Data')
+                if kind == 'ForceKeepAlive' and data:
+                    keep_alive = max(int(data) // 2, 5)
+                elif kind == 'UserDataChanged' and data:
+                    ids = [d.get('ItemId') for d in data.get('UserDataList') or []]
+                    self.report(backend, 'changed', ids, ['playstate', 'userrating'])
+                elif kind == 'LibraryChanged' and data:
+                    self.report(backend, 'added', data.get('ItemsAdded') or [])
+                    self.report(backend, 'changed', data.get('ItemsUpdated') or [])
+                    self.report(backend, 'removed', data.get('ItemsRemoved') or [])
+        finally:
+            ws.close()
+
+    def report(self, backend, what, ids, aspects=None):
+        ids = [i for i in ids if i and not backend.is_own_write(i)]
+        if not ids:
+            return
+        types = dict((i, backend.lister.types[i]) for i in ids if i in backend.lister.types)
+        unknown = [i for i in ids if i not in types]
+        if unknown and what != 'removed':
+            try:
+                entries, _ = backend.client.items(ids=','.join(unknown))
+                types.update((e['Id'], KODI_TYPES[e['Type']]) for e in entries
+                             if e.get('Type') in KODI_TYPES)
+            except (Unreachable, ApiError) as e:
+                log(f'can\'t look up announced items: {e}', xbmc.LOGWARNING)
+        references = [kodilibrary.Reference(t, i) for i, t in types.items()
+                      if t in JELLYFIN_TYPES]
+        if references:
+            log(f'server: {what} {len(references)} items', xbmc.LOGDEBUG)
+            if what == 'added':
+                backend.notifyAdded(references)
+            elif what == 'removed':
+                backend.notifyRemoved(references)
+            else:
+                backend.notifyChanged(references, aspects or [])
+        if what == 'removed' and unknown:
+            # Items it never listed: what they were is gone with them
+            for content_type in CONTENT_TYPES:
+                backend.notifyContentChanged(content_type)
+
+
+class Settings(xbmc.Monitor):
+    def __init__(self, backend):
+        super().__init__()
+        self.backend = backend
+        self.announcements = None
+
+    def onSettingsChanged(self):
+        before = (instance_of(self.backend.settings), self.backend.settings['server'],
+                  self.backend.settings['username'], self.backend.settings['password'])
+        self.backend.configure()
+        settings = self.backend.settings
+        if before[1:] == (settings['server'], settings['username'], settings['password']):
+            return
+        # Another server or user: sign in anew
+        xbmcaddon.Addon().setSetting('access_token', '')
+        self.backend.client.token = ''
+        self.backend.notifyAccessChanged()
+        instance = instance_of(settings)
+        if instance != before[0]:
+            # Another server is another instance; Kodi takes it as online until told otherwise
+            if not kodilibrary.register(self.backend, instance):
+                log(f'could not register as {instance}', xbmc.LOGERROR)
+            self.backend.online = True
+        for content_type in CONTENT_TYPES:
+            self.backend.notifyContentChanged(content_type)
+        if self.announcements:
+            self.announcements.restart.set()
+
+
+backend = Backend()
+settings = Settings(backend)
+if kodilibrary.register(backend, instance_of(backend.settings)):
+    log(f'serving {instance_of(backend.settings)}')
+    settings.announcements = Announcements(backend, settings)
+    threading.Thread(target=settings.announcements.run, daemon=True).start()
+    backend.serve()
+else:
+    log('could not register', xbmc.LOGERROR)

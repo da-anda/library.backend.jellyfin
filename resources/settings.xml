@@ -73,53 +73,6 @@
                 </setting>
             </group>
         </category>
-        <category help="" id="libraries" label="30010">
-            <group id="1">
-                <setting help="" id="select_libraries_action" label="30102" type="action">
-                    <level>0</level>
-                    <default></default>
-                    <constraints>
-                        <allowempty>true</allowempty>
-                    </constraints>
-                    <control type="button" format="action">
-                        <close>true</close>
-                    </control>
-                    <data>RunScript(library.backend.jellyfin,select_libraries)</data>
-                </setting>
-                <setting help="" id="sync_movies" label="30011" type="boolean">
-                    <level>0</level>
-                    <default>true</default>
-                    <control type="toggle"/>
-                </setting>
-                <setting help="" id="sync_tvshows" label="30012" type="boolean">
-                    <level>0</level>
-                    <default>true</default>
-                    <control type="toggle"/>
-                </setting>
-                <setting help="" id="sync_music" label="30013" type="boolean">
-                    <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
-                </setting>
-                <setting help="" id="sync_musicvideos" label="30014" type="boolean">
-                    <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
-                </setting>
-                <setting help="" id="backend_priority" label="30030" type="integer">
-                    <level>0</level>
-                    <default>50</default>
-                    <constraints>
-                        <minimum>0</minimum>
-                        <maximum>100</maximum>
-                        <step>10</step>
-                    </constraints>
-                    <control type="slider" format="integer">
-                        <popup>false</popup>
-                    </control>
-                </setting>
-            </group>
-        </category>
         <category help="" id="advanced" label="30040">
             <group id="1">
                 <setting help="" id="device_id" label="30041" type="string">
@@ -151,26 +104,6 @@
                     </constraints>
                     <control type="edit" format="string">
                         <heading>30043</heading>
-                    </control>
-                </setting>
-                <setting help="" id="server_name" label="30002" type="string">
-                    <level>0</level>
-                    <default></default>
-                    <constraints>
-                        <allowempty>true</allowempty>
-                    </constraints>
-                    <control type="edit" format="string">
-                        <heading>30002</heading>
-                    </control>
-                </setting>
-                <setting help="" id="selected_libraries" type="string">
-                    <level>2</level>
-                    <default></default>
-                    <constraints>
-                        <allowempty>true</allowempty>
-                    </constraints>
-                    <control type="edit" format="string">
-                        <heading>30020</heading>
                     </control>
                 </setting>
             </group>

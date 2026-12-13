@@ -1,0 +1,500 @@
+"""Answers Kodi's listing and item requests from a Jellyfin server."""
+import kodilibrary
+import xbmc
+
+from jellyfin.client import TICKS, ApiError
+from query import Query, Unsupported, page_of, sort_of
+
+# Kodi's media types and Jellyfin's item types
+JELLYFIN_TYPES = {'movie': 'Movie', 'tvshow': 'Series', 'season': 'Season', 'episode': 'Episode',
+                  'musicvideo': 'MusicVideo', 'artist': 'MusicArtist', 'album': 'MusicAlbum',
+                  'song': 'Audio', 'set': 'BoxSet'}
+KODI_TYPES = {v: k for k, v in JELLYFIN_TYPES.items()}
+MUSIC_TYPES = ('artist', 'album', 'song')
+PLAYABLE = ('movie', 'episode', 'musicvideo', 'song')
+
+# What a parent of these types holds, listed by its id
+CHILDREN = {'tvshow': 'season', 'season': 'episode', 'set': 'movie', 'artist': 'album',
+            'album': 'song'}
+# Values a listing can be narrowed by, and the /Items parameter taking the value
+VALUE_PARAMS = {'genre': 'genres', 'tag': 'tags', 'studio': 'studios', 'year': 'years',
+                'person': 'personIds'}
+# Kodi's roles of people and Jellyfin's person types
+ROLES = {'actor': 'Actor', 'director': 'Director', 'writer': 'Writer'}
+
+# Fields every listed item is asked with, and those Kodi's details add
+FIELDS = ['Overview', 'Genres', 'Studios', 'ProviderIds', 'DateCreated', 'SortName',
+          'OriginalTitle', 'Path', 'Taglines', 'ProductionLocations', 'RecursiveItemCount',
+          'ChildCount', 'People']
+DETAIL_FIELDS = {'tag': 'Tags', 'streamdetails': 'MediaStreams'}
+
+# Kodi's art types and Jellyfin's image types; the primary image is a poster or a thumb
+PRIMARY_ART = {'movie': 'poster', 'tvshow': 'poster', 'season': 'poster', 'set': 'poster',
+               'musicvideo': 'poster', 'episode': 'thumb', 'artist': 'thumb', 'album': 'thumb',
+               'song': 'thumb'}
+OTHER_ART = {'Logo': 'clearlogo', 'Banner': 'banner', 'Thumb': 'landscape', 'Art': 'clearart',
+             'Disc': 'discart'}
+IMAGE_TYPES = {'poster': 'Primary', 'thumb': 'Primary', 'fanart': 'Backdrop',
+               'clearlogo': 'Logo', 'banner': 'Banner', 'landscape': 'Thumb', 'clearart': 'Art',
+               'discart': 'Disc'}
+# The art types the user can choose images of, by Kodi's media type
+ART_TYPES = {
+    'movie': ['poster', 'fanart', 'clearlogo', 'banner', 'landscape', 'clearart', 'discart'],
+    'tvshow': ['poster', 'fanart', 'clearlogo', 'banner', 'landscape', 'clearart'],
+    'season': ['poster', 'fanart', 'banner', 'landscape'],
+    'episode': ['thumb'],
+    'musicvideo': ['poster', 'fanart', 'clearlogo', 'landscape'],
+    'set': ['poster', 'fanart', 'clearlogo', 'banner', 'landscape', 'clearart', 'discart'],
+    'artist': ['thumb', 'fanart', 'clearlogo', 'banner'],
+    'album': ['thumb', 'fanart', 'discart'],
+    'song': ['thumb'],
+}
+
+# Containers and the MIME types they are played as
+MIME_TYPES = {'mkv': 'video/x-matroska', 'mp4': 'video/mp4', 'm4v': 'video/mp4',
+              'avi': 'video/x-msvideo', 'ts': 'video/mp2t', 'm2ts': 'video/mp2t',
+              'webm': 'video/webm', 'mov': 'video/quicktime', 'wmv': 'video/x-ms-wmv',
+              'mp3': 'audio/mpeg', 'flac': 'audio/flac', 'm4a': 'audio/mp4', 'ogg': 'audio/ogg',
+              'opus': 'audio/ogg', 'wav': 'audio/wav', 'aac': 'audio/aac'}
+SOURCE_KINDS = {'Iso': 'discimage', 'Dvd': 'discfolder', 'BluRay': 'discfolder'}
+
+# Provider ids and the external ids Kodi knows them by
+EXTERNAL_IDS = {'Imdb': 'imdb', 'Tmdb': 'tmdb', 'Tvdb': 'tvdb', 'TmdbCollection': 'tmdb',
+                'MusicBrainzArtist': 'musicbrainz', 'MusicBrainzAlbum': 'musicbrainz',
+                'MusicBrainzRecording': 'musicbrainz',
+                'MusicBrainzReleaseGroup': 'musicbrainzreleasegroup'}
+# For songs Jellyfin keeps the release track id too; the recording id names the song
+TRACK_IDS = ('MusicBrainzRecording', 'MusicBrainzTrack')
+
+
+def image_path(item_id, image_type, tag, index=None):
+    """An image of the server, relative to it; Kodi reads it through describeAccess()."""
+    path = f'Items/{item_id}/Images/{image_type}'
+    if index is not None:
+        path += f'/{index}'
+    return f'{path}?tag={tag}'
+
+
+def _date(value):
+    """Jellyfin's ISO date and time as Kodi's "YYYY-MM-DD HH:MM:SS"."""
+    return value[:19].replace('T', ' ') if value else ''
+
+
+def _art(entry, kodi_type):
+    art = {}
+    item_id, tags = entry['Id'], entry.get('ImageTags') or {}
+    if tags.get('Primary'):
+        art[PRIMARY_ART.get(kodi_type, 'thumb')] = image_path(item_id, 'Primary', tags['Primary'])
+    for image_type, art_type in OTHER_ART.items():
+        if tags.get(image_type):
+            art[art_type] = image_path(item_id, image_type, tags[image_type])
+    backdrops = entry.get('BackdropImageTags') or []
+    if backdrops:
+        art['fanart'] = image_path(item_id, 'Backdrop', backdrops[0], 0)
+
+    # The art of the items holding it, as "<holder type>.<art type>"
+    holder = {'episode': 'tvshow', 'season': 'tvshow', 'song': 'artist',
+              'album': 'artist'}.get(kodi_type)
+    if holder:
+        if kodi_type in ('episode', 'season') and entry.get('SeriesPrimaryImageTag'):
+            art['tvshow.poster'] = image_path(entry['SeriesId'], 'Primary',
+                                              entry['SeriesPrimaryImageTag'])
+        if entry.get('ParentBackdropItemId') and entry.get('ParentBackdropImageTags'):
+            art[f'{holder}.fanart'] = image_path(entry['ParentBackdropItemId'], 'Backdrop',
+                                                 entry['ParentBackdropImageTags'][0], 0)
+        for field, art_type in (('Logo', 'clearlogo'), ('Thumb', 'landscape'), ('Art', 'clearart')):
+            if entry.get(f'Parent{field}ItemId') and entry.get(f'Parent{field}ImageTag'):
+                art[f'{holder}.{art_type}'] = image_path(entry[f'Parent{field}ItemId'], field,
+                                                         entry[f'Parent{field}ImageTag'])
+    if kodi_type == 'episode' and entry.get('ParentPrimaryImageItemId') and \
+            entry.get('ParentPrimaryImageItemId') != entry.get('SeriesId') and \
+            entry.get('ParentPrimaryImageTag'):
+        art['season.poster'] = image_path(entry['ParentPrimaryImageItemId'], 'Primary',
+                                          entry['ParentPrimaryImageTag'])
+    if kodi_type == 'song' and entry.get('AlbumId') and entry.get('AlbumPrimaryImageTag'):
+        art['album.thumb'] = image_path(entry['AlbumId'], 'Primary', entry['AlbumPrimaryImageTag'])
+    return art
+
+
+def _external_ids(entry, kodi_type):
+    provider_ids = entry.get('ProviderIds') or {}
+    ids = {}
+    if kodi_type == 'song':
+        track_id = next((provider_ids[k] for k in TRACK_IDS if provider_ids.get(k)), '')
+        if track_id:
+            ids['musicbrainz'] = track_id
+    for name, value in provider_ids.items():
+        if not value or name in TRACK_IDS:
+            continue
+        if name in EXTERNAL_IDS:
+            # A movie's collection id isn't the movie's
+            if name == 'TmdbCollection' and kodi_type != 'set':
+                continue
+            if name in ('MusicBrainzArtist', 'MusicBrainzAlbum') and \
+                    {'MusicBrainzArtist': 'artist', 'MusicBrainzAlbum': 'album'}[name] != kodi_type:
+                continue
+            ids.setdefault(EXTERNAL_IDS[name], value)
+        else:
+            ids.setdefault(name.lower(), value)
+    return ids
+
+
+def _add_streams(tag, entry):
+    duration = int((entry.get('RunTimeTicks') or 0) / TICKS)
+    for stream in entry.get('MediaStreams') or []:
+        kind = stream.get('Type')
+        if kind == 'Video':
+            width, height = stream.get('Width') or 0, stream.get('Height') or 0
+            aspect = width / height if height else 0.0
+            tag.addVideoStream(xbmc.VideoStreamDetail(
+                width, height, aspect, duration, (stream.get('Codec') or '').lower(), '',
+                stream.get('Language') or '', (stream.get('VideoRangeType') or '').lower()
+                if stream.get('VideoRange') == 'HDR' else ''))
+        elif kind == 'Audio':
+            tag.addAudioStream(xbmc.AudioStreamDetail(stream.get('Channels') or -1,
+                                                      (stream.get('Codec') or '').lower(),
+                                                      stream.get('Language') or ''))
+        elif kind == 'Subtitle':
+            tag.addSubtitleStream(xbmc.SubtitleStreamDetail(stream.get('Language') or ''))
+
+
+def _source(entry):
+    """Where an item is played from: the server streams the file as it is."""
+    container = (entry.get('Container') or '').split(',')[0].lower()
+    return kodilibrary.Source(entry['Id'], SOURCE_KINDS.get(entry.get('VideoType'), 'file'),
+                              MIME_TYPES.get(container, ''))
+
+
+def _video_item(entry, kodi_type, details):
+    item = kodilibrary.Item(entry['Id'], kodi_type)
+    name = entry.get('Name', '')
+    item.setLabel(name)
+    tag = item.getVideoInfoTag()
+    tag.setTitle(name)
+    if entry.get('SortName') and entry['SortName'] != name:
+        tag.setSortTitle(entry['SortName'])
+    if entry.get('OriginalTitle'):
+        tag.setOriginalTitle(entry['OriginalTitle'])
+    if entry.get('Overview'):
+        tag.setPlot(entry['Overview'])
+    if entry.get('Taglines'):
+        tag.setTagLine(entry['Taglines'][0])
+    tag.setGenres(entry.get('Genres') or [])
+    tag.setStudios([s.get('Name', '') for s in entry.get('Studios') or []])
+    tag.setCountries(entry.get('ProductionLocations') or [])
+    if 'tag' in details:
+        tag.setTags(entry.get('Tags') or [])
+    if entry.get('ProductionYear'):
+        tag.setYear(entry['ProductionYear'])
+    if entry.get('PremiereDate'):
+        if kodi_type == 'episode':
+            tag.setFirstAired(entry['PremiereDate'][:10])
+        else:
+            tag.setPremiered(entry['PremiereDate'][:10])
+    if entry.get('OfficialRating'):
+        tag.setMpaa(entry['OfficialRating'])
+    ratings = {}
+    if entry.get('CommunityRating'):
+        ratings['default'] = (float(entry['CommunityRating']), 0)
+    if 'ratings' in details and entry.get('CriticRating'):
+        ratings['critics'] = (float(entry['CriticRating']) / 10, 0)
+    if ratings:
+        tag.setRatings(ratings, 'default' if 'default' in ratings else 'critics')
+    runtime = int((entry.get('RunTimeTicks') or 0) / TICKS)
+    if runtime:
+        tag.setDuration(runtime)
+    if entry.get('DateCreated'):
+        tag.setDateAdded(_date(entry['DateCreated']))
+
+    if kodi_type in ('season', 'episode'):
+        tag.setTvShowTitle(entry.get('SeriesName', ''))
+        if kodi_type == 'season':
+            tag.setSeason(entry.get('IndexNumber', 0))
+        else:
+            tag.setSeason(entry.get('ParentIndexNumber', 0))
+            tag.setEpisode(entry.get('IndexNumber', 0))
+    if kodi_type == 'tvshow' and entry.get('Status'):
+        tag.setTvShowStatus(entry['Status'])
+    if kodi_type == 'musicvideo':
+        tag.setArtists(entry.get('Artists') or [])
+        if entry.get('Album'):
+            tag.setAlbum(entry['Album'])
+
+    people = entry.get('People') or []
+    if people:
+        tag.setDirectors([p['Name'] for p in people if p.get('Type') == 'Director'])
+        tag.setWriters([p['Name'] for p in people if p.get('Type') == 'Writer'])
+        if 'cast' in details:
+            tag.setCast([xbmc.Actor(p['Name'], p.get('Role') or '', order,
+                                    image_path(p['Id'], 'Primary', p['PrimaryImageTag'])
+                                    if p.get('PrimaryImageTag') else '')
+                         for order, p in enumerate(p for p in people if p.get('Type') == 'Actor')])
+
+    provider_ids = {k.lower(): v for k, v in (entry.get('ProviderIds') or {}).items()
+                    if k in ('Imdb', 'Tmdb', 'Tvdb') and v}
+    if provider_ids:
+        tag.setUniqueIDs(provider_ids, next(iter(provider_ids)))
+    if 'streamdetails' in details:
+        _add_streams(tag, entry)
+
+    user = entry.get('UserData') or {}
+    play_count = user.get('PlayCount') or (1 if user.get('Played') else 0)
+    if kodi_type in ('tvshow', 'season'):
+        total = entry.get('RecursiveItemCount') or 0
+        unwatched = user.get('UnplayedItemCount', total) or 0
+        item.setProperty('TotalEpisodes', str(total))
+        item.setProperty('WatchedEpisodes', str(max(total - unwatched, 0)))
+        item.setProperty('UnWatchedEpisodes', str(unwatched))
+        play_count = 1 if user.get('Played') else 0
+        if kodi_type == 'tvshow':
+            item.setProperty('TotalSeasons', str(entry.get('ChildCount') or 0))
+    tag.setPlaycount(play_count)
+    if user.get('LastPlayedDate'):
+        tag.setLastPlayed(_date(user['LastPlayedDate']))
+    position = (user.get('PlaybackPositionTicks') or 0) / TICKS
+    if position and kodi_type in PLAYABLE:
+        tag.setResumePoint(position, runtime)
+    if user.get('Rating'):
+        tag.setUserRating(int(round(user['Rating'])))
+    return item
+
+
+def _music_item(entry, kodi_type, details):
+    item = kodilibrary.Item(entry['Id'], kodi_type)
+    name = entry.get('Name', '')
+    item.setLabel(name)
+    tag = item.getMusicInfoTag()
+    provider_ids = entry.get('ProviderIds') or {}
+    if kodi_type == 'artist':
+        tag.setArtist(name)
+        if provider_ids.get('MusicBrainzArtist'):
+            tag.setMusicBrainzArtistID([provider_ids['MusicBrainzArtist']])
+        if entry.get('Overview'):
+            item.setProperty('Artist_Description', entry['Overview'])
+    else:
+        album_artists = [a.get('Name', '') for a in entry.get('AlbumArtists') or []] or \
+            ([entry['AlbumArtist']] if entry.get('AlbumArtist') else [])
+        artists = entry.get('Artists') or album_artists
+        tag.setTitle(name)
+        tag.setArtist(' / '.join(artists))
+        tag.setAlbumArtist(' / '.join(album_artists))
+        tag.setAlbum(name if kodi_type == 'album' else entry.get('Album', ''))
+        if kodi_type == 'album':
+            if provider_ids.get('MusicBrainzAlbum'):
+                tag.setMusicBrainzAlbumID(provider_ids['MusicBrainzAlbum'])
+            if provider_ids.get('MusicBrainzReleaseGroup'):
+                tag.setMusicBrainzReleaseGroupID(provider_ids['MusicBrainzReleaseGroup'])
+            if entry.get('Overview'):
+                item.setProperty('Album_Description', entry['Overview'])
+        else:
+            if entry.get('IndexNumber'):
+                tag.setTrack(entry['IndexNumber'])
+            if entry.get('ParentIndexNumber'):
+                tag.setDisc(entry['ParentIndexNumber'])
+            track_id = next((provider_ids[k] for k in TRACK_IDS if provider_ids.get(k)), '')
+            if track_id:
+                tag.setMusicBrainzTrackID(track_id)
+    tag.setGenres(entry.get('Genres') or [])
+    if entry.get('ProductionYear'):
+        tag.setYear(entry['ProductionYear'])
+    if entry.get('PremiereDate'):
+        tag.setReleaseDate(entry['PremiereDate'][:10])
+    runtime = int((entry.get('RunTimeTicks') or 0) / TICKS)
+    if runtime:
+        tag.setDuration(runtime)
+    user = entry.get('UserData') or {}
+    tag.setPlayCount(user.get('PlayCount') or (1 if user.get('Played') else 0))
+    if user.get('LastPlayedDate'):
+        tag.setLastPlayed(_date(user['LastPlayedDate']))
+    if user.get('Rating'):
+        tag.setUserRating(int(round(user['Rating'])))
+    return item
+
+
+def to_item(entry, kodi_type=None, details=()):
+    """The item of a Jellyfin item; None for a type Kodi doesn't know."""
+    kodi_type = kodi_type or KODI_TYPES.get(entry.get('Type'))
+    if not kodi_type:
+        return None
+    if kodi_type in MUSIC_TYPES:
+        item = _music_item(entry, kodi_type, details)
+    else:
+        item = _video_item(entry, kodi_type, details)
+    art = _art(entry, kodi_type)
+    if art:
+        item.setArt(art)
+    ids = _external_ids(entry, kodi_type)
+    if ids:
+        item.setExternalIds(ids)
+    if kodi_type in PLAYABLE:
+        item.addSource(_source(entry))
+    return item
+
+
+def _value_item(value_id, label, entry=None):
+    """A genre, studio, tag, year or person; Kodi lists by it."""
+    item = kodilibrary.Item(value_id, '')
+    item.setLabel(label)
+    if entry and (entry.get('ImageTags') or {}).get('Primary'):
+        item.setArt({'thumb': image_path(entry['Id'], 'Primary', entry['ImageTags']['Primary'])})
+    return item
+
+
+def fields_for(details):
+    return ','.join(FIELDS + [DETAIL_FIELDS[d] for d in details if d in DETAIL_FIELDS])
+
+
+class Lister:
+    """Lists a request's items from the server. Remembers the type of every item it gave, so a
+    removed item can be named to Kodi by its type."""
+
+    def __init__(self, client):
+        self.client = client
+        self.types = {}
+
+    def _remember(self, entries):
+        for entry in entries:
+            kodi_type = KODI_TYPES.get(entry.get('Type'))
+            if kodi_type:
+                self.types[entry['Id']] = kodi_type
+
+    def answer(self, request):
+        """Adds the request's items to it, or refuses it. Returns a short description for the
+        log."""
+        try:
+            items = self._list(request)
+        except Unsupported as e:
+            request.refuse()
+            return f'refused: {e}'
+        for item in items:
+            request.addItem(item)
+        return f'{len(items)} items'
+
+    def _list(self, request):
+        kind, of, parent = request.getKind(), request.getMediaType(), request.getParent()
+        query = Query(request.getQuery())
+        method, descending = request.getSort().getField(), request.getSort().isDescending()
+        if not method or method == 'none':
+            method, descending = query.order, query.descending
+        if query.played_after is not None and (method != 'lastplayed' or not descending):
+            raise Unsupported('last played set without sorting by it')
+        page = page_of(request.getStart(), request.getEnd(), query.limit)
+        details = request.getDetails()
+
+        ids = request.getIds()
+        if ids:
+            if parent or query.params or query.played_after is not None:
+                raise Unsupported('ids with other conditions')
+            return self.items_of(kind, ids, details)
+        if page is None:
+            return []
+
+        if kind in ('genre', 'studio', 'tag', 'year', 'person'):
+            return self._values(kind, of, request.getRole(), parent, query, method, descending,
+                                page)
+        if kind not in JELLYFIN_TYPES:
+            raise Unsupported(f'kind {kind}')
+
+        params = dict(query.params)
+        params.update(sort_of(method, descending, kind))
+        params.update(page)
+        params['includeItemTypes'] = JELLYFIN_TYPES[kind]
+        params['recursive'] = True
+        params['fields'] = fields_for(details)
+        params['enableUserData'] = True
+        params['imageTypeLimit'] = 1
+        if parent:
+            self._narrow(params, parent, kind)
+        if kind == 'artist':
+            entries = self._artists(params)
+        else:
+            entries, _ = self.client.items(**params)
+        if query.played_after is not None:
+            after = query.played_after
+            entries = [e for e in entries
+                       if _date((e.get('UserData') or {}).get('LastPlayedDate')) > after]
+        self._remember(entries)
+        return [i for i in (to_item(e, kind, details) for e in entries) if i]
+
+    def _artists(self, params):
+        """Album artists, as Kodi's music library lists artists."""
+        if 'isPlayed' in params:
+            raise Unsupported('artists by play count')
+        params = {k: v for k, v in params.items() if k not in ('includeItemTypes', 'recursive')}
+        result = self.client.get('Artists/AlbumArtists', userId=self.client.user_id,
+                                 **params) or {}
+        return result.get('Items', [])
+
+    def _narrow(self, params, parent, kind):
+        """Narrows a listing to the children of a node, or the items of a value."""
+        parent_type, parent_id = parent.getType(), parent.getId()
+        if parent_type in CHILDREN:
+            if CHILDREN[parent_type] != kind:
+                raise Unsupported(f'{kind} of a {parent_type}')
+            if parent_type == 'artist':
+                params['albumArtistIds'] = parent_id
+            else:
+                params['parentId'] = parent_id
+        elif parent_type in VALUE_PARAMS:
+            param = VALUE_PARAMS[parent_type]
+            if param in params:
+                raise Unsupported(f'{parent_type} and a rule on it')
+            params[param] = parent_id
+        else:
+            raise Unsupported(f'parent {parent_type}')
+
+    def _values(self, kind, of, role, parent, query, method, descending, page):
+        if parent or query.params or query.played_after is not None:
+            raise Unsupported(f'{kind}s of a node or query')
+        if method not in ('', 'none', 'label', 'title', 'sorttitle', 'random'):
+            raise Unsupported(f'sort {method} of {kind}s')
+        item_type = JELLYFIN_TYPES.get(of)
+        if not item_type:
+            raise Unsupported(f'{kind}s of {of}')
+        params = {'userId': self.client.user_id, 'includeItemTypes': item_type,
+                  'recursive': True, 'sortBy': 'Random' if method == 'random' else 'SortName',
+                  'sortOrder': 'Descending' if descending else 'Ascending'}
+        if kind == 'tag':
+            # Tags have no listing of their own; the filters of the items name them
+            result = self.client.get('Items/Filters', userId=self.client.user_id,
+                                     includeItemTypes=item_type) or {}
+            tags = sorted(result.get('Tags') or [], key=str.lower, reverse=descending)
+            end = page['startIndex'] + page['limit'] if 'limit' in page else None
+            return [_value_item(t, t) for t in tags[page['startIndex']:end]]
+        # Studios and people come in name order only
+        if kind in ('studio', 'person') and (method == 'random' or descending):
+            raise Unsupported(f'{kind}s in another order')
+        params.update(page)
+        if kind == 'person':
+            params = {k: v for k, v in params.items()
+                      if k not in ('includeItemTypes', 'recursive', 'sortBy', 'sortOrder')}
+            if role:
+                if role not in ROLES:
+                    raise Unsupported(f'people as {role}')
+                params['personTypes'] = ROLES[role]
+            params['fields'] = 'PrimaryImageAspectRatio'
+            result = self.client.get('Persons', **params) or {}
+            return [_value_item(p['Id'], p.get('Name', ''), p) for p in result.get('Items', [])]
+        endpoint = {'genre': 'Genres', 'studio': 'Studios', 'year': 'Years'}[kind]
+        result = self.client.get(endpoint, **params) or {}
+        return [_value_item(v.get('Name', ''), v.get('Name', '')) for v in result.get('Items', [])]
+
+    def items_of(self, kind, ids, details=()):
+        """The items of a type with these ids, those the server has, in one request."""
+        if kind not in JELLYFIN_TYPES:
+            raise Unsupported(f'ids of {kind}')
+        entries, _ = self.client.items(ids=','.join(ids), fields=fields_for(details),
+                                       enableUserData=True, imageTypeLimit=1)
+        self._remember(entries)
+        return [i for i in (to_item(e, kind, details) for e in entries
+                            if KODI_TYPES.get(e.get('Type')) == kind) if i]
+
+    def item_of(self, kind, item_id, details=()):
+        """The item of a type with an id; None if the server doesn't have it."""
+        if kind not in JELLYFIN_TYPES:
+            return None
+        try:
+            items = self.items_of(kind, [item_id], details)
+        except ApiError:
+            return None
+        return items[0] if items else None

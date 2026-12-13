@@ -1,3 +1,14 @@
+2.0.0
+- Rewritten for Kodi's kodilibrary API: a service registers the backend and answers Kodi's calls
+- Movies, TV shows, seasons, episodes, sets, music videos, artists, albums and songs, with genres, studios, tags, years and people
+- Queries, sorting and paging done by the server; queries it can't apply are refused
+- Plays from the server's static streams; the token goes to Kodi as a header, not in URLs
+- Art given relative to the server, read through the access description
+- Watched state, resume points, user ratings, artwork (server, provider or uploaded images), titles, refresh and delete stored on the server
+- The server's websocket messages tell Kodi what changed there
+- External ids (IMDb, TMDB, TVDB, MusicBrainz)
+- Library selection removed: the server's user decides what is visible
+
 1.0.1
 - Fix timeout when browsing full library by dropping MediaSources from unbounded fetches
 - Keep People in all list fetches and map cast, directors and writers to Kodi's detail view
