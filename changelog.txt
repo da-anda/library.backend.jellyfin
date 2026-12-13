@@ -1,3 +1,8 @@
+2.1.1
+- Listen to the server with the token in the websocket handshake's header; newer servers refused it in the URL, so changes made on the server didn't reach Kodi
+- Warn once when the server can't be listened to
+- Ask for people (cast, directors, writers) only with Kodi's cast details: large listings took longer than Kodi waits
+
 2.1.0
 - Content settings turn movies, TV shows, music videos and music on and off, all on by default
 

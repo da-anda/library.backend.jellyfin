@@ -22,11 +22,11 @@ VALUE_PARAMS = {'genre': 'genres', 'tag': 'tags', 'studio': 'studios', 'year': '
 # Kodi's roles of people and Jellyfin's person types
 ROLES = {'actor': 'Actor', 'director': 'Director', 'writer': 'Writer'}
 
-# Fields every listed item is asked with, and those Kodi's details add
+# Fields every listed item is asked with, and those Kodi's details add. People (cast, directors,
+# writers) are slow for the server to give, so only the details bring them
 FIELDS = ['Overview', 'Genres', 'Studios', 'ProviderIds', 'DateCreated', 'SortName',
-          'OriginalTitle', 'Path', 'Taglines', 'ProductionLocations', 'RecursiveItemCount',
-          'ChildCount', 'People']
-DETAIL_FIELDS = {'tag': 'Tags', 'streamdetails': 'MediaStreams'}
+          'OriginalTitle', 'Taglines', 'ProductionLocations', 'RecursiveItemCount', 'ChildCount']
+DETAIL_FIELDS = {'tag': 'Tags', 'streamdetails': 'MediaStreams', 'cast': 'People'}
 
 # Kodi's art types and Jellyfin's image types; the primary image is a poster or a thumb
 PRIMARY_ART = {'movie': 'poster', 'tvshow': 'poster', 'season': 'poster', 'set': 'poster',
