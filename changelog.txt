@@ -1,3 +1,6 @@
+2.1.0
+- Content settings turn movies, TV shows, music videos and music on and off, all on by default
+
 2.0.0
 - Rewritten for Kodi's kodilibrary API: a service registers the backend and answers Kodi's calls
 - Movies, TV shows, seasons, episodes, sets, music videos, artists, albums and songs, with genres, studios, tags, years and people
@@ -7,7 +10,6 @@
 - Watched state, resume points, user ratings, artwork (server, provider or uploaded images), titles, refresh and delete stored on the server
 - The server's websocket messages tell Kodi what changed there
 - External ids (IMDb, TMDB, TVDB, MusicBrainz)
-- Library selection removed: the server's user decides what is visible
 
 1.0.1
 - Fix timeout when browsing full library by dropping MediaSources from unbounded fetches

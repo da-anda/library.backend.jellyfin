@@ -73,6 +73,30 @@
                 </setting>
             </group>
         </category>
+        <category help="" id="content" label="30010">
+            <group id="1">
+                <setting help="" id="content_movies" label="30011" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle"/>
+                </setting>
+                <setting help="" id="content_tvshows" label="30012" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle"/>
+                </setting>
+                <setting help="" id="content_musicvideos" label="30014" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle"/>
+                </setting>
+                <setting help="" id="content_music" label="30013" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle"/>
+                </setting>
+            </group>
+        </category>
         <category help="" id="advanced" label="30040">
             <group id="1">
                 <setting help="" id="device_id" label="30041" type="string">

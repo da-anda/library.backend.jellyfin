@@ -28,6 +28,10 @@ from jellyfin.websocket import Closed, WebSocket  # noqa: E402
 from listing import JELLYFIN_TYPES, KODI_TYPES, Lister  # noqa: E402
 
 CONTENT_TYPES = ('movies', 'tvshows', 'musicvideos', 'music')
+# The content type Kodi's media types belong to; the settings turn content types on and off
+CONTENT_OF = {'movie': 'movies', 'set': 'movies', 'tvshow': 'tvshows', 'season': 'tvshows',
+              'episode': 'tvshows', 'musicvideo': 'musicvideos', 'artist': 'music',
+              'album': 'music', 'song': 'music'}
 # How often it checks whether the server can be reached while the websocket is down, in seconds
 CHECK_INTERVAL = 60
 # How long a change the backend stored itself isn't reported again when the server announces it
@@ -50,7 +54,8 @@ def read_settings():
             'verify_ssl': addon.getSettingBool('verify_ssl'),
             'timeout': addon.getSettingInt('connect_timeout') or 10,
             'device_id': device_id, 'token': addon.getSetting('access_token'),
-            'user_id': addon.getSetting('user_id')}
+            'user_id': addon.getSetting('user_id'),
+            'content': {t for t in CONTENT_TYPES if addon.getSettingBool(f'content_{t}')}}
 
 
 def instance_of(settings):
@@ -132,9 +137,18 @@ class Backend(kodilibrary.Backend):
             stored = self.own_writes.get(item_id)
             return stored is not None and time.monotonic() - stored < OWN_WRITE_SECONDS
 
+    def serves(self, kind, of=''):
+        """Whether the settings let it serve items of a kind; listings of a content type turned
+        off are empty, so Kodi takes it as having none."""
+        content = CONTENT_OF.get(kind) or CONTENT_OF.get(of)
+        return not content or content in self.settings['content']
+
     # Reading
 
     def list(self, request):
+        if not self.serves(request.getKind(), request.getMediaType()):
+            log(f'list {request.getKind()} of {request.getMediaType()}: turned off', xbmc.LOGDEBUG)
+            return
         result = self._call(self.lister.answer, request)
         parent = request.getParent()
         log(f'list {request.getKind()} of {request.getMediaType()}, parent '
@@ -145,6 +159,8 @@ class Backend(kodilibrary.Backend):
 
     def getItem(self, request):
         reference = request.getReference()
+        if not self.serves(reference.getType()):
+            return
         item = self._call(self.lister.item_of, reference.getType(), reference.getId(),
                           request.getDetails())
         if item:
@@ -310,7 +326,7 @@ class Announcements:
             except (Unreachable, ApiError) as e:
                 log(f'can\'t look up announced items: {e}', xbmc.LOGWARNING)
         references = [kodilibrary.Reference(t, i) for i, t in types.items()
-                      if t in JELLYFIN_TYPES]
+                      if t in JELLYFIN_TYPES and backend.serves(t)]
         if references:
             log(f'server: {what} {len(references)} items', xbmc.LOGDEBUG)
             if what == 'added':
@@ -334,9 +350,13 @@ class Settings(xbmc.Monitor):
     def onSettingsChanged(self):
         before = (instance_of(self.backend.settings), self.backend.settings['server'],
                   self.backend.settings['username'], self.backend.settings['password'])
+        content = self.backend.settings['content']
         self.backend.configure()
         settings = self.backend.settings
         if before[1:] == (settings['server'], settings['username'], settings['password']):
+            # A content type turned on or off: Kodi learns again what there is of it
+            for content_type in sorted(content ^ settings['content']):
+                self.backend.notifyContentChanged(content_type)
             return
         # Another server or user: sign in anew
         xbmcaddon.Addon().setSetting('access_token', '')

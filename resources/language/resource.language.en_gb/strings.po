@@ -56,6 +56,26 @@ msgctxt "#30007"
 msgid "Connection Timeout (seconds)"
 msgstr ""
 
+msgctxt "#30010"
+msgid "Content"
+msgstr ""
+
+msgctxt "#30011"
+msgid "Movies"
+msgstr ""
+
+msgctxt "#30012"
+msgid "TV shows"
+msgstr ""
+
+msgctxt "#30013"
+msgid "Music"
+msgstr ""
+
+msgctxt "#30014"
+msgid "Music videos"
+msgstr ""
+
 msgctxt "#30040"
 msgid "Advanced"
 msgstr ""
