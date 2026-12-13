@@ -154,8 +154,7 @@ class Backend(kodilibrary.Backend):
         log(f'list {request.getKind()} of {request.getMediaType()}, parent '
             f'{parent.getType() + "/" + parent.getId() if parent else None}, '
             f'query {request.getQuery()!r}, sort {request.getSort().getField()!r}, '
-            f'page {request.getStart()}..{request.getEnd()}, ids {request.getIds()}: {result}',
-            xbmc.LOGDEBUG)
+            f'page {request.getStart()}..{request.getEnd()}, ids {request.getIds()}: {result}')
 
     def getItem(self, request):
         reference = request.getReference()

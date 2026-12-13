@@ -6,6 +6,7 @@ it can't serve.
 """
 import json
 import ssl
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -50,6 +51,8 @@ class Client:
         self.token = token
         self.user_id = user_id
         self.timeout = timeout
+        # Seconds spent waiting for the server, for the log
+        self.waited = 0.0
         self._context = None
         if server.startswith('https://') and not verify_ssl:
             self._context = ssl.create_default_context()
@@ -87,6 +90,7 @@ class Client:
         if content_type:
             headers['Content-Type'] = content_type
         request = urllib.request.Request(self.url(path, params), body, headers, method=method)
+        started = time.monotonic()
         try:
             with urllib.request.urlopen(request, timeout=self.timeout,
                                         context=self._context) as response:
@@ -98,6 +102,8 @@ class Client:
         except (OSError, ValueError) as e:
             # URLError and timeouts are OSErrors
             raise Unreachable(str(e)) from e
+        finally:
+            self.waited += time.monotonic() - started
         if not content:
             return None
         try:

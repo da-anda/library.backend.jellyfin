@@ -1,4 +1,6 @@
 """Answers Kodi's listing and item requests from a Jellyfin server."""
+import time
+
 import kodilibrary
 import xbmc
 
@@ -361,6 +363,7 @@ class Lister:
     def answer(self, request):
         """Adds the request's items to it, or refuses it. Returns a short description for the
         log."""
+        started, self.client.waited = time.monotonic(), 0.0
         try:
             items = self._list(request)
         except Unsupported as e:
@@ -368,7 +371,8 @@ class Lister:
             return f'refused: {e}'
         for item in items:
             request.addItem(item)
-        return f'{len(items)} items'
+        return (f'{len(items)} items in {time.monotonic() - started:.1f} s, '
+                f'{self.client.waited:.1f} s of it waiting for the server')
 
     def _list(self, request):
         kind, of, parent = request.getKind(), request.getMediaType(), request.getParent()
