@@ -13,7 +13,7 @@ class Closed(Exception):
 
 
 class WebSocket:
-    def __init__(self, url, verify_ssl=True, timeout=10):
+    def __init__(self, url, headers=None, verify_ssl=True, timeout=10):
         parts = urllib.parse.urlsplit(url)
         secure = parts.scheme == 'wss'
         port = parts.port or (443 if secure else 80)
@@ -31,9 +31,10 @@ class WebSocket:
         if parts.query:
             path += '?' + parts.query
         host = parts.hostname if not parts.port else f'{parts.hostname}:{parts.port}'
+        extra = ''.join(f'{name}: {value}\r\n' for name, value in (headers or {}).items())
         sock.sendall((f'GET {path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\n'
                       f'Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n'
-                      'Sec-WebSocket-Version: 13\r\n\r\n').encode())
+                      f'Sec-WebSocket-Version: 13\r\n{extra}\r\n').encode())
         while b'\r\n\r\n' not in self._buffer:
             self._buffer += self._receive()
         header, self._buffer = self._buffer.split(b'\r\n\r\n', 1)

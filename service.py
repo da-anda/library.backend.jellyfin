@@ -268,6 +268,7 @@ class Announcements:
         self.backend = backend
         self.monitor = monitor
         self.restart = threading.Event()
+        self.warned = False
 
     def run(self):
         while not self.monitor.abortRequested():
@@ -278,16 +279,20 @@ class Announcements:
                 try:
                     self.listen(backend)
                 except (OSError, Closed) as e:
-                    log(f'websocket: {e}', xbmc.LOGDEBUG)
+                    # Without it, changes made on the server don't reach Kodi
+                    log(f'can\'t listen to the server: {e}',
+                        xbmc.LOGDEBUG if self.warned else xbmc.LOGWARNING)
+                    self.warned = True
                 backend.check()
             if self.monitor.waitForAbort(1 if self.restart.is_set() else CHECK_INTERVAL):
                 break
 
     def listen(self, backend):
         client = backend.client
-        ws = WebSocket(client.websocket_url(), backend.settings['verify_ssl'],
+        ws = WebSocket(client.websocket_url(), client.headers(), backend.settings['verify_ssl'],
                        backend.settings['timeout'])
         log('listening to the server')
+        self.warned = False
         keep_alive, last_sent = 30, time.monotonic()
         ws.settimeout(1)
         try:

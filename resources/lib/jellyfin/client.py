@@ -151,8 +151,9 @@ class Client:
     def websocket_url(self):
         scheme = 'wss' if self.server.startswith('https://') else 'ws'
         host = self.server.split('://', 1)[1]
-        return (f'{scheme}://{host}/socket?'
-                + urllib.parse.urlencode({'api_key': self.token, 'deviceId': self.device_id}))
+        # The token goes in the handshake's Authorization header (headers()): newer servers refuse
+        # it as a query parameter
+        return f'{scheme}://{host}/socket?' + urllib.parse.urlencode({'deviceId': self.device_id})
 
 
 def _param(value):
