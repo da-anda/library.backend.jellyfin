@@ -18,11 +18,26 @@ PLAYABLE = ('movie', 'episode', 'musicvideo', 'song')
 # What a parent of these types holds, listed by its id
 CHILDREN = {'tvshow': 'season', 'season': 'episode', 'set': 'movie', 'artist': 'album',
             'album': 'song'}
+
+
+def _within(parent_type, kind):
+    """Whether items of a kind are below a parent of a type, a level or more."""
+    child = CHILDREN.get(parent_type)
+    while child:
+        if child == kind:
+            return True
+        child = CHILDREN.get(child)
+    return False
+
+
 # Values a listing can be narrowed by, and the /Items parameter taking the value
 VALUE_PARAMS = {'genre': 'genres', 'tag': 'tags', 'studio': 'studios', 'year': 'years',
                 'person': 'personIds'}
 # Kodi's roles of people and Jellyfin's person types
 ROLES = {'actor': 'Actor', 'director': 'Director', 'writer': 'Writer'}
+# Music video artists are artists, not people; their ids are marked so a listing narrowed by one
+# asks for its artist
+ARTIST_ID = 'artist:'
 
 # Fields every listed item is asked with, and those Kodi's details add. People (cast, directors,
 # writers) are slow for the server to give, so only the details bring them
@@ -408,7 +423,7 @@ class Lister:
         params['enableUserData'] = True
         params['imageTypeLimit'] = 1
         if parent:
-            self._narrow(params, parent, kind)
+            self._narrow(params, parent, kind, request.isRecursive())
         if kind == 'artist':
             entries = self._artists(params)
         else:
@@ -429,16 +444,21 @@ class Lister:
                                  **params) or {}
         return result.get('Items', [])
 
-    def _narrow(self, params, parent, kind):
-        """Narrows a listing to the children of a node, or the items of a value."""
+    def _narrow(self, params, parent, kind, recursive):
+        """Narrows a listing to the children of a node, or when recursive to the items of a kind
+        anywhere within it, or to the items of a value."""
         parent_type, parent_id = parent.getType(), parent.getId()
         if parent_type in CHILDREN:
-            if CHILDREN[parent_type] != kind:
+            if CHILDREN[parent_type] != kind and not (recursive and _within(parent_type, kind)):
                 raise Unsupported(f'{kind} of a {parent_type}')
             if parent_type == 'artist':
                 params['albumArtistIds'] = parent_id
             else:
                 params['parentId'] = parent_id
+        elif parent_type == 'person' and parent_id.startswith(ARTIST_ID):
+            if 'artistIds' in params:
+                raise Unsupported('artist and a rule on it')
+            params['artistIds'] = parent_id[len(ARTIST_ID):]
         elif parent_type in VALUE_PARAMS:
             param = VALUE_PARAMS[parent_type]
             if param in params:
@@ -469,6 +489,14 @@ class Lister:
         if kind in ('studio', 'person') and (method == 'random' or descending):
             raise Unsupported(f'{kind}s in another order')
         params.update(page)
+        if kind == 'person' and role == 'artist':
+            if of != 'musicvideo':
+                raise Unsupported(f'artists of {of}')
+            params = {k: v for k, v in params.items() if k != 'recursive'}
+            params.update(enableUserData=False, enableImageTypes='Primary', imageTypeLimit=1)
+            result = self.client.get('Artists', **params) or {}
+            return [_value_item(ARTIST_ID + a['Id'], a.get('Name', ''), a)
+                    for a in result.get('Items', [])]
         if kind == 'person':
             params = {k: v for k, v in params.items()
                       if k not in ('includeItemTypes', 'recursive', 'sortBy', 'sortOrder')}
@@ -476,7 +504,9 @@ class Lister:
                 if role not in ROLES:
                     raise Unsupported(f'people as {role}')
                 params['personTypes'] = ROLES[role]
-            params['fields'] = 'PrimaryImageAspectRatio'
+            # Only the name and the primary image are used: no user data, other fields or other
+            # images, which the server works out per person
+            params.update(enableUserData=False, enableImageTypes='Primary', imageTypeLimit=1)
             result = self.client.get('Persons', **params) or {}
             return [_value_item(p['Id'], p.get('Name', ''), p) for p in result.get('Items', [])]
         endpoint = {'genre': 'Genres', 'studio': 'Studios', 'year': 'Years'}[kind]

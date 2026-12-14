@@ -1,3 +1,9 @@
+2.2.0
+- Answer recursive listings in one request: all episodes of a TV show ("All seasons", flattened shows) and all songs of an artist ("All albums")
+- Ask for people with only their name and primary image, which makes large listings of actors or directors faster
+- List the artists of music videos, and their music videos
+- Name the role of listed people in the log
+
 2.1.1
 - Listen to the server with the token in the websocket handshake's header; newer servers refused it in the URL, so changes made on the server didn't reach Kodi
 - Warn once when the server can't be listened to

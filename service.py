@@ -151,7 +151,8 @@ class Backend(kodilibrary.Backend):
             return
         result = self._call(self.lister.answer, request)
         parent = request.getParent()
-        log(f'list {request.getKind()} of {request.getMediaType()}, parent '
+        role = f' ({request.getRole()})' if request.getRole() else ''
+        log(f'list {request.getKind()}{role} of {request.getMediaType()}, parent '
             f'{parent.getType() + "/" + parent.getId() if parent else None}, '
             f'query {request.getQuery()!r}, sort {request.getSort().getField()!r}, '
             f'page {request.getStart()}..{request.getEnd()}, ids {request.getIds()}: {result}')
