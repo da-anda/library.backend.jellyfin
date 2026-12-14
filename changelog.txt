@@ -1,3 +1,7 @@
+2.3.0
+- Answer the role rule of artist listings: album artists, or the artists of songs and albums; other roles are people on the server and are refused
+- Without a role rule, artist listings list all music artists, not only album artists
+
 2.2.3
 - Leave empty collections out of the sets, as Kodi's library has no empty sets
 

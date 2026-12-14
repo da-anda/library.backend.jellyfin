@@ -53,6 +53,8 @@ class Query:
         self.params = {}
         # The date items must have been played after; applied to the answer
         self.played_after = None
+        # The roles artists must have; None for any
+        self.roles = None
         rules = spec.get('rules')
         if rules:
             self._add(rules)
@@ -110,6 +112,8 @@ class Query:
             self._set('personTypes', PERSON_TYPES[field])
         elif field == 'title' and operator == 'startswith' and len(values) == 1:
             self._set('nameStartsWith', values[0])
+        elif field == 'role' and operator == 'is' and self.roles is None:
+            self.roles = set(values)
         elif field in ('favourite', 'favorite') and operator in ('true', 'false'):
             self._set('isFavorite', operator == 'true')
         else:

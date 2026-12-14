@@ -425,8 +425,10 @@ class Lister:
         params['imageTypeLimit'] = 1
         if parent:
             self._narrow(params, parent, kind, request.isRecursive())
+        if query.roles is not None and kind != 'artist':
+            raise Unsupported(f'roles of {kind}s')
         if kind == 'artist':
-            entries = self._artists(params)
+            entries = self._artists(params, query.roles)
         else:
             entries, _ = self.client.items(**params)
         if kind == 'set':
@@ -439,13 +441,16 @@ class Lister:
         self._remember(entries)
         return [i for i in (to_item(e, kind, details) for e in entries) if i]
 
-    def _artists(self, params):
-        """Album artists, as Kodi's music library lists artists."""
+    def _artists(self, params, roles):
+        """The music artists in roles: album artists alone, or the artists of songs and albums for
+        "Artist" or any role. Other roles are people of songs on the server."""
         if 'isPlayed' in params:
             raise Unsupported('artists by play count')
+        if roles is not None and (not roles or not roles <= {'Artist', 'AlbumArtist'}):
+            raise Unsupported(f'artists as {sorted(roles)}')
+        endpoint = 'Artists/AlbumArtists' if roles == {'AlbumArtist'} else 'Artists'
         params = {k: v for k, v in params.items() if k not in ('includeItemTypes', 'recursive')}
-        result = self.client.get('Artists/AlbumArtists', userId=self.client.user_id,
-                                 **params) or {}
+        result = self.client.get(endpoint, userId=self.client.user_id, **params) or {}
         return result.get('Items', [])
 
     def _narrow(self, params, parent, kind, recursive):
