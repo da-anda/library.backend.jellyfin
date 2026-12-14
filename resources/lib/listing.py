@@ -420,7 +420,7 @@ class Lister:
         params.update(page)
         params['includeItemTypes'] = JELLYFIN_TYPES[kind]
         params['recursive'] = True
-        params['fields'] = fields_for(details)
+        params['fields'] = fields_for(details) + (',ChildCount' if kind == 'set' else '')
         params['enableUserData'] = True
         params['imageTypeLimit'] = 1
         if parent:
@@ -429,6 +429,9 @@ class Lister:
             entries = self._artists(params)
         else:
             entries, _ = self.client.items(**params)
+        if kind == 'set':
+            # Kodi's library has no empty sets: a set goes with its last movie
+            entries = [e for e in entries if e.get('ChildCount')]
         if query.played_after is not None:
             after = query.played_after
             entries = [e for e in entries

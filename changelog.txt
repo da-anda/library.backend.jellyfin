@@ -1,3 +1,6 @@
+2.2.3
+- Leave empty collections out of the sets, as Kodi's library has no empty sets
+
 2.2.2
 - List an album's songs by the album, not by its folder: albums whose songs aren't below them as files showed none
 
