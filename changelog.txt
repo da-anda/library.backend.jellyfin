@@ -1,3 +1,6 @@
+2.2.2
+- List an album's songs by the album, not by its folder: albums whose songs aren't below them as files showed none
+
 2.2.1
 - Give people and music video artists by id, so Kodi names the listing of what they were in after them
 

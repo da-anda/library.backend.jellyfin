@@ -454,6 +454,9 @@ class Lister:
                 raise Unsupported(f'{kind} of a {parent_type}')
             if parent_type == 'artist':
                 params['albumArtistIds'] = parent_id
+            elif parent_type == 'album':
+                # An album gathers its songs by their tags; they needn't be below it as files
+                params['albumIds'] = parent_id
             else:
                 params['parentId'] = parent_id
         elif parent_type == 'person' and parent_id.startswith(ARTIST_ID):
