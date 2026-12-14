@@ -348,9 +348,10 @@ def to_item(entry, kodi_type=None, details=()):
     return item
 
 
-def _value_item(value_id, label, entry=None):
-    """A genre, studio, tag, year or person; Kodi lists by it."""
-    item = kodilibrary.Item(value_id, '')
+def _value_item(value_id, label, entry=None, kind=''):
+    """A genre, studio, tag, year or person; Kodi lists by it. A person given by itself is of the
+    kind "person"."""
+    item = kodilibrary.Item(value_id, kind)
     item.setLabel(label)
     if entry and (entry.get('ImageTags') or {}).get('Primary'):
         item.setArt({'thumb': image_path(entry['Id'], 'Primary', entry['ImageTags']['Primary'])})
@@ -467,6 +468,13 @@ class Lister:
         else:
             raise Unsupported(f'parent {parent_type}')
 
+    def _person(self, person_id):
+        """A person, or a music video artist, by id: both are items of the server."""
+        server_id = person_id[len(ARTIST_ID):] if person_id.startswith(ARTIST_ID) else person_id
+        entry = self.client.item(server_id, enableUserData=False, enableImageTypes='Primary',
+                                 imageTypeLimit=1)
+        return _value_item(person_id, entry.get('Name', ''), entry, 'person') if entry else None
+
     def _values(self, kind, of, role, parent, query, method, descending, page):
         if parent or query.params or query.played_after is not None:
             raise Unsupported(f'{kind}s of a node or query')
@@ -525,6 +533,8 @@ class Lister:
 
     def item_of(self, kind, item_id, details=()):
         """The item of a type with an id; None if the server doesn't have it."""
+        if kind == 'person':
+            return self._person(item_id)
         if kind not in JELLYFIN_TYPES:
             return None
         try:

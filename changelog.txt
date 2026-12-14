@@ -1,3 +1,6 @@
+2.2.1
+- Give people and music video artists by id, so Kodi names the listing of what they were in after them
+
 2.2.0
 - Answer recursive listings in one request: all episodes of a TV show ("All seasons", flattened shows) and all songs of an artist ("All albums")
 - Ask for people with only their name and primary image, which makes large listings of actors or directors faster
