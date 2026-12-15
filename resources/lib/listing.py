@@ -460,7 +460,10 @@ class Lister:
         if parent_type in CHILDREN:
             if CHILDREN[parent_type] != kind and not (recursive and _within(parent_type, kind)):
                 raise Unsupported(f'{kind} of a {parent_type}')
-            if parent_type == 'artist':
+            if parent_type == 'artist' and kind == 'song':
+                # The songs the artist is credited on, and those of the artist's albums
+                params['artistIds'] = parent_id
+            elif parent_type == 'artist':
                 params['albumArtistIds'] = parent_id
             elif parent_type == 'album':
                 # An album gathers its songs by their tags; they needn't be below it as files

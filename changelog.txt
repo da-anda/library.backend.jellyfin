@@ -1,3 +1,6 @@
+2.4.1
+- An artist's songs ("All songs") are the songs the artist is credited on and those of the artist's albums, not only those of the artist's albums
+
 2.4.0
 - Give playback options: the file by its path on the server, which Kodi plays itself if it reaches it (path substitution), then the server's stream
 
