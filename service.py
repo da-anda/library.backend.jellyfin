@@ -183,9 +183,19 @@ class Backend(kodilibrary.Backend):
         url = self.client.url(f'{media}/{reference.getId()}/stream',
                               {'static': True, 'mediaSourceId': request.getSourceId(),
                                'deviceId': self.client.device_id})
-        request.setUrl(url)
-        request.setHeaders(self.client.headers())
-        log(f'resolve {reference.getType()}/{reference.getId()}: {url}')
+        # The file as the server sees it, which Kodi plays itself if it reaches it (path substitution)
+        source = next((s for s in entry.get('MediaSources') or []
+                       if s.get('Id') == request.getSourceId()), {})
+        path = source.get('Path') or entry.get('Path')
+        if path and source.get('Protocol', 'File') == 'File':
+            direct = kodilibrary.PlaybackOption(path)
+            direct.setPlayMethod('directpath')
+            request.addPlaybackOption(direct)
+        stream = kodilibrary.PlaybackOption(url)
+        stream.setHeaders(self.client.headers())
+        request.addPlaybackOption(stream)
+        log(f'resolve {reference.getType()}/{reference.getId()}: '
+            f'{path + " or " if path else ""}{url}')
 
     def describeAccess(self, request):
         request.setBaseUrl(self.client.server + '/')
