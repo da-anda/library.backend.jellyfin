@@ -451,6 +451,11 @@ class Lister:
         if kind in ('genre', 'studio', 'tag', 'year', 'person'):
             return self._values(kind, of, request.getRole(), parent, query, method, descending,
                                 page)
+        if kind == 'role' and of in ('movie', 'tvshow', 'episode', 'musicvideo'):
+            if parent or query.params or query.played_after is not None:
+                raise Unsupported('roles of a node or query')
+            # The person types the server keeps, as Kodi's roles
+            return [_value_item(role, role) for role in sorted(ROLES)]
         if kind not in JELLYFIN_TYPES:
             raise Unsupported(f'kind {kind}')
 
@@ -518,6 +523,12 @@ class Lister:
             if param in params:
                 raise Unsupported(f'{parent_type} and a rule on it')
             params[param] = parent_id
+            # A person's items in a role
+            role = parent.getRole() if parent_type == 'person' else ''
+            if role:
+                if role not in ROLES:
+                    raise Unsupported(f'items of a person as {role}')
+                params['personTypes'] = ROLES[role]
         else:
             raise Unsupported(f'parent {parent_type}')
 

@@ -1,3 +1,6 @@
+2.6.0
+- A person's items in a role: the person and the server's person type; the roles of videos are the person types the server keeps
+
 2.5.0
 - Give an item's versions (its media sources) as variants: the hint with every listing, the versions with their names as editions when Kodi asks for them; the item's own media source is the default
 
