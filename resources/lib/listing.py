@@ -56,6 +56,8 @@ PRIMARY_ART = {'movie': 'poster', 'tvshow': 'poster', 'season': 'poster', 'set':
                'song': 'thumb'}
 OTHER_ART = {'Logo': 'clearlogo', 'Banner': 'banner', 'Thumb': 'landscape', 'Art': 'clearart',
              'Disc': 'discart'}
+# The image types of music artists, as Kodi's artists have them; one image of each
+ARTIST_IMAGES = 'Primary,Backdrop,Logo,Banner,Thumb,Art'
 IMAGE_TYPES = {'poster': 'Primary', 'thumb': 'Primary', 'fanart': 'Backdrop',
                'clearlogo': 'Logo', 'banner': 'Banner', 'landscape': 'Thumb', 'clearart': 'Art',
                'discart': 'Disc'}
@@ -136,6 +138,14 @@ def _art(entry, kodi_type):
     if kodi_type == 'song' and entry.get('AlbumId') and entry.get('AlbumPrimaryImageTag'):
         art['album.thumb'] = image_path(entry['AlbumId'], 'Primary', entry['AlbumPrimaryImageTag'])
     return art
+
+
+def _artist_item(entry):
+    """A music artist as the person it is to Kodi (id marked "artist:"), with its art."""
+    item = kodilibrary.Item(ARTIST_ID + entry['Id'], 'person')
+    item.setLabel(entry.get('Name', ''))
+    item.setArt(_art(entry, 'artist'))
+    return item
 
 
 def _external_ids(entry, kodi_type):
@@ -509,10 +519,10 @@ class Lister:
         params = dict(query.params)
         params.update(sort_of(method, descending, 'artist'))
         params.update(page)
-        params.update(enableUserData=False, enableImageTypes='Primary', imageTypeLimit=1)
+        params.update(enableUserData=False, enableImageTypes=ARTIST_IMAGES, imageTypeLimit=1)
         entries = self._artists(params, {role} if role else query.roles)
         self._remember(entries)
-        return [_value_item(ARTIST_ID + e['Id'], e.get('Name', ''), e, 'person') for e in entries]
+        return [_artist_item(e) for e in entries]
 
     def _credited(self, parent, role, query, page):
         """The people credited on an item, in a role or in any: of an album or a song its album
@@ -601,10 +611,15 @@ class Lister:
 
     def _person(self, person_id):
         """A person, or a music video artist, by id: both are items of the server."""
-        server_id = person_id[len(ARTIST_ID):] if person_id.startswith(ARTIST_ID) else person_id
-        entry = self.client.item(server_id, enableUserData=False, enableImageTypes='Primary',
+        artist = person_id.startswith(ARTIST_ID)
+        server_id = person_id[len(ARTIST_ID):] if artist else person_id
+        entry = self.client.item(server_id, enableUserData=False,
+                                 enableImageTypes=ARTIST_IMAGES if artist else 'Primary',
                                  imageTypeLimit=1)
-        return _value_item(person_id, entry.get('Name', ''), entry, 'person') if entry else None
+        if not entry:
+            return None
+        return _artist_item(entry) if artist else _value_item(person_id, entry.get('Name', ''),
+                                                              entry, 'person')
 
     def _values(self, request, kind, of, role, parent, query, method, descending, page):
         if parent or query.params or query.played_after is not None:
@@ -632,10 +647,9 @@ class Lister:
             if of != 'musicvideo':
                 raise Unsupported(f'artists of {of}')
             params = {k: v for k, v in params.items() if k != 'recursive'}
-            params.update(enableUserData=False, enableImageTypes='Primary', imageTypeLimit=1)
+            params.update(enableUserData=False, enableImageTypes=ARTIST_IMAGES, imageTypeLimit=1)
             result = self.client.get('Artists', **params) or {}
-            return [_value_item(ARTIST_ID + a['Id'], a.get('Name', ''), a, 'person')
-                    for a in result.get('Items', [])]
+            return [_artist_item(a) for a in result.get('Items', [])]
         # The server counts a value's items of each type, in any role: exact only without one
         count = COUNT_FIELDS.get(of) if 'total' in request.getDetails() and not role else None
         if kind == 'person':

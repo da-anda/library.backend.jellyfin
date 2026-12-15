@@ -1,3 +1,6 @@
+2.8.2
+- Music artists with their fanart, logo, banner and other art, not only their thumb
+
 2.8.1
 - The people of videos and the artists of music videos are listed as persons
 
