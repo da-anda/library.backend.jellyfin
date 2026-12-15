@@ -1,3 +1,6 @@
+2.8.1
+- The people of videos and the artists of music videos are listed as persons
+
 2.8.0
 - The totals of listings, and the number of movies, shows, albums, ... of people in any role, genres, studios and years where Kodi asks for it (detail "total")
 

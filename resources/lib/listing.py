@@ -393,8 +393,7 @@ def _variant_item(entry, source, kodi_type, details, default):
 
 
 def _value_item(value_id, label, entry=None, kind=''):
-    """A genre, studio, tag, year or person; Kodi lists by it. A person given by itself is of the
-    kind "person"."""
+    """A genre, studio, tag, year or person; Kodi lists by it. A person is of the kind "person"."""
     item = kodilibrary.Item(value_id, kind)
     item.setLabel(label)
     if entry and (entry.get('ImageTags') or {}).get('Primary'):
@@ -635,7 +634,7 @@ class Lister:
             params = {k: v for k, v in params.items() if k != 'recursive'}
             params.update(enableUserData=False, enableImageTypes='Primary', imageTypeLimit=1)
             result = self.client.get('Artists', **params) or {}
-            return [_value_item(ARTIST_ID + a['Id'], a.get('Name', ''), a)
+            return [_value_item(ARTIST_ID + a['Id'], a.get('Name', ''), a, 'person')
                     for a in result.get('Items', [])]
         # The server counts a value's items of each type, in any role: exact only without one
         count = COUNT_FIELDS.get(of) if 'total' in request.getDetails() and not role else None
@@ -652,7 +651,7 @@ class Lister:
             if count:
                 params['fields'] = 'ItemCounts'
             result = self.client.get('Persons', **params) or {}
-            items = [(_value_item(p['Id'], p.get('Name', ''), p), p)
+            items = [(_value_item(p['Id'], p.get('Name', ''), p, 'person'), p)
                      for p in result.get('Items', [])]
         else:
             endpoint = {'genre': 'Genres', 'studio': 'Studios', 'year': 'Years'}[kind]
