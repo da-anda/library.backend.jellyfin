@@ -25,7 +25,7 @@ import art  # noqa: E402
 from jellyfin.client import TICKS, ApiError, Client, Unreachable, new_device_id, \
     server_url  # noqa: E402
 from jellyfin.websocket import Closed, WebSocket  # noqa: E402
-from listing import JELLYFIN_TYPES, KODI_TYPES, Lister  # noqa: E402
+from listing import JELLYFIN_TYPES, KODI_TYPES, Lister, server_id  # noqa: E402
 
 CONTENT_TYPES = ('movies', 'tvshows', 'musicvideos', 'music')
 # The content type Kodi's media types belong to; the settings turn content types on and off
@@ -204,7 +204,7 @@ class Backend(kodilibrary.Backend):
     # Writing
 
     def update(self, reference, changes):
-        item_id = reference.getId()
+        item_id = server_id(reference.getId())
         aspects = []
         user_data = {}
         if changes.hasPlayCount():
@@ -245,14 +245,14 @@ class Backend(kodilibrary.Backend):
         self._stored(reference, aspects)
 
     def refresh(self, reference):
-        self._call(self.client.post, f'Items/{reference.getId()}/Refresh',
+        self._call(self.client.post, f'Items/{server_id(reference.getId())}/Refresh',
                    metadataRefreshMode='FullRefresh', imageRefreshMode='FullRefresh',
                    replaceAllMetadata=False, replaceAllImages=False)
         # The server refreshes in the background and announces the changed item
         log(f'refresh {reference.getType()}/{reference.getId()}')
 
     def remove(self, reference):
-        self._call(self.client.delete, f'Items/{reference.getId()}')
+        self._call(self.client.delete, f'Items/{server_id(reference.getId())}')
         log(f'remove {reference.getType()}/{reference.getId()}')
         with self.lock:
             self.own_writes[reference.getId()] = time.monotonic()
@@ -264,7 +264,8 @@ class Backend(kodilibrary.Backend):
 
     def listArt(self, request):
         reference = request.getReference()
-        count = self._call(art.choices, self.client, reference.getId(), request.getArtType(),
+        count = self._call(art.choices, self.client, server_id(reference.getId()),
+                           request.getArtType(),
                            request.getFolder(), request)
         log(f'art {request.getArtType()} of {reference.getType()}/{reference.getId()}'
             f'{" from " + request.getFolder() if request.getFolder() else ""}: {count} images')

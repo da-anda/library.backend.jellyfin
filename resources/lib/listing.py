@@ -38,6 +38,10 @@ ROLES = {'actor': 'Actor', 'director': 'Director', 'writer': 'Writer'}
 # Music video artists are artists, not people; their ids are marked so a listing narrowed by one
 # asks for its artist
 ARTIST_ID = 'artist:'
+# What the server does for a person: a server item it refreshes and has images of; renaming and
+# removing people isn't offered. Genres, studios, tags, years and roles are listed by name and
+# store nothing
+PERSON_CAPABILITIES = ['chooseart', 'refresh']
 # The count of a value's items of a type, which the server gives with the field ItemCounts
 COUNT_FIELDS = {'movie': 'MovieCount', 'tvshow': 'SeriesCount', 'episode': 'EpisodeCount',
                 'musicvideo': 'MusicVideoCount', 'album': 'AlbumCount', 'song': 'SongCount'}
@@ -70,6 +74,7 @@ ART_TYPES = {
     'musicvideo': ['poster', 'fanart', 'clearlogo', 'landscape'],
     'set': ['poster', 'fanart', 'clearlogo', 'banner', 'landscape', 'clearart', 'discart'],
     'artist': ['thumb', 'fanart', 'clearlogo', 'banner'],
+    'person': ['thumb', 'fanart', 'clearlogo', 'banner'],
     'album': ['thumb', 'fanart', 'discart'],
     'song': ['thumb'],
 }
@@ -145,7 +150,13 @@ def _artist_item(entry):
     item = kodilibrary.Item(ARTIST_ID + entry['Id'], 'person')
     item.setLabel(entry.get('Name', ''))
     item.setArt(_art(entry, 'artist'))
+    item.setCapabilities(PERSON_CAPABILITIES)
     return item
+
+
+def server_id(item_id):
+    """The server's id of an item Kodi names: music artists are marked "artist:"."""
+    return item_id[len(ARTIST_ID):] if item_id.startswith(ARTIST_ID) else item_id
 
 
 def _external_ids(entry, kodi_type):
@@ -406,6 +417,7 @@ def _value_item(value_id, label, entry=None, kind=''):
     """A genre, studio, tag, year or person; Kodi lists by it. A person is of the kind "person"."""
     item = kodilibrary.Item(value_id, kind)
     item.setLabel(label)
+    item.setCapabilities(PERSON_CAPABILITIES if kind == 'person' else [])
     if entry and (entry.get('ImageTags') or {}).get('Primary'):
         item.setArt({'thumb': image_path(entry['Id'], 'Primary', entry['ImageTags']['Primary'])})
     return item

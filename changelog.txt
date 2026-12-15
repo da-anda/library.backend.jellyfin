@@ -1,3 +1,8 @@
+2.9.0
+- Genres, studios, tags, years and roles store nothing, people only their images and a refresh, as Kodi now offers what a backend declares for any of its items
+- Music artists are refreshed and get their art by the server's id
+- Art types for people
+
 2.8.2
 - Music artists with their fanart, logo, banner and other art, not only their thumb
 
