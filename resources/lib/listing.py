@@ -344,7 +344,7 @@ def to_item(entry, kodi_type=None, details=()):
     if ids:
         item.setExternalIds(ids)
     if kodi_type in PLAYABLE:
-        item.addSource(_source(entry))
+        item.setSource(_source(entry))
     return item
 
 

@@ -1,3 +1,6 @@
+2.4.2
+- Give an item's source with setSource(), as Kodi's API names it now
+
 2.4.1
 - An artist's songs ("All songs") are the songs the artist is credited on and those of the artist's albums, not only those of the artist's albums
 
