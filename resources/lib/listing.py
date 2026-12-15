@@ -318,6 +318,8 @@ def _music_item(entry, kodi_type, details):
         tag.setYear(entry['ProductionYear'])
     if entry.get('PremiereDate'):
         tag.setReleaseDate(entry['PremiereDate'][:10])
+    if entry.get('DateCreated'):
+        tag.setDateAdded(_date(entry['DateCreated']))
     runtime = int((entry.get('RunTimeTicks') or 0) / TICKS)
     if runtime:
         tag.setDuration(runtime)
@@ -448,6 +450,11 @@ class Lister:
         if page is None:
             return []
 
+        if kind == 'person' and parent and parent.getType() in JELLYFIN_TYPES:
+            return self._credited(parent, request.getRole(), query, page)
+        if of in ('artist', 'album', 'song') and kind in ('person', 'role'):
+            return self._music_people(kind, request.getRole(), parent, query, method, descending,
+                                      page)
         if kind in ('genre', 'studio', 'tag', 'year', 'person'):
             return self._values(kind, of, request.getRole(), parent, query, method, descending,
                                 page)
@@ -485,14 +492,67 @@ class Lister:
         self._remember(entries)
         return [i for i in (to_item(e, kind, details) for e in entries) if i]
 
+    def _music_people(self, kind, role, parent, query, method, descending, page):
+        """The people of music: its artists, as persons (ids marked "artist:"), in a role or in
+        any; the roles of music are those the server keeps for artists."""
+        if parent:
+            raise Unsupported(f'{kind}s of music of a node')
+        if kind == 'role':
+            if query.params or query.played_after is not None:
+                raise Unsupported('roles of a query')
+            return [_value_item(r, r) for r in ('albumartist', 'artist')]
+        params = dict(query.params)
+        params.update(sort_of(method, descending, 'artist'))
+        params.update(page)
+        params.update(enableUserData=False, enableImageTypes='Primary', imageTypeLimit=1)
+        entries = self._artists(params, {role} if role else query.roles)
+        self._remember(entries)
+        return [_value_item(ARTIST_ID + e['Id'], e.get('Name', ''), e, 'person') for e in entries]
+
+    def _credited(self, parent, role, query, page):
+        """The people credited on an item, in a role or in any: of an album or a song its album
+        artists and artists (ids marked "artist:"), of a video its people of the server's person
+        types."""
+        if query.params or query.played_after is not None:
+            raise Unsupported('people of an item and a query')
+        if parent.getType() in ('album', 'song'):
+            if role not in ('', 'albumartist', 'artist'):
+                raise Unsupported(f'people of music as {role}')
+            entry = self.client.item(parent.getId(), enableUserData=False) or {}
+            fields = {'albumartist': ['AlbumArtists'], 'artist': ['ArtistItems']}.get(
+                role, ['AlbumArtists', 'ArtistItems'])
+            people = {}
+            for field in fields:
+                for artist in entry.get(field) or []:
+                    people.setdefault(artist['Id'], artist)
+            items = [_value_item(ARTIST_ID + i, a.get('Name', ''), None, 'person')
+                     for i, a in people.items()]
+        else:
+            if role and role not in ROLES:
+                raise Unsupported(f'people of an item as {role}')
+            entry = self.client.item(parent.getId(), fields='People', enableUserData=False) or {}
+            # Someone credited in several roles is listed once
+            people = {}
+            for person in entry.get('People') or []:
+                if not role or person.get('Type') == ROLES[role]:
+                    people.setdefault(person['Id'], person)
+            items = [_value_item(i, p.get('Name', ''),
+                                 {'Id': i, 'ImageTags': {'Primary': p['PrimaryImageTag']}}
+                                 if p.get('PrimaryImageTag') else None, 'person')
+                     for i, p in people.items()]
+        end = page['startIndex'] + page['limit'] if 'limit' in page else None
+        return items[page['startIndex']:end]
+
     def _artists(self, params, roles):
         """The music artists in roles: album artists alone, or the artists of songs and albums for
-        "Artist" or any role. Other roles are people of songs on the server."""
+        "artist" or any role. Other roles are people of songs on the server. Roles compare
+        case-insensitively."""
         if 'isPlayed' in params:
             raise Unsupported('artists by play count')
-        if roles is not None and (not roles or not roles <= {'Artist', 'AlbumArtist'}):
+        roles = {r.lower() for r in roles} if roles is not None else None
+        if roles is not None and (not roles or not roles <= {'artist', 'albumartist'}):
             raise Unsupported(f'artists as {sorted(roles)}')
-        endpoint = 'Artists/AlbumArtists' if roles == {'AlbumArtist'} else 'Artists'
+        endpoint = 'Artists/AlbumArtists' if roles == {'albumartist'} else 'Artists'
         params = {k: v for k, v in params.items() if k not in ('includeItemTypes', 'recursive')}
         result = self.client.get(endpoint, userId=self.client.user_id, **params) or {}
         return result.get('Items', [])
@@ -515,9 +575,11 @@ class Lister:
             else:
                 params['parentId'] = parent_id
         elif parent_type == 'person' and parent_id.startswith(ARTIST_ID):
-            if 'artistIds' in params:
+            # An artist's items: as album artist, or in any role it is credited in
+            param = 'albumArtistIds' if parent.getRole() == 'albumartist' else 'artistIds'
+            if param in params:
                 raise Unsupported('artist and a rule on it')
-            params['artistIds'] = parent_id[len(ARTIST_ID):]
+            params[param] = parent_id[len(ARTIST_ID):]
         elif parent_type in VALUE_PARAMS:
             param = VALUE_PARAMS[parent_type]
             if param in params:

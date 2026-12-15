@@ -1,3 +1,8 @@
+2.7.0
+- Give music artists as persons (ids marked "artist:"), in the roles album artist and artist or in any; a person's albums as album artist or in any role; the roles of music; roles compared case-insensitively
+- The date albums and songs were added to the server
+- The people credited on an item, in a role or in any: the album artists and artists of albums and songs, the people of videos
+
 2.6.0
 - A person's items in a role: the person and the server's person type; the roles of videos are the person types the server keeps
 
