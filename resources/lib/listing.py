@@ -38,6 +38,9 @@ ROLES = {'actor': 'Actor', 'director': 'Director', 'writer': 'Writer'}
 # Music video artists are artists, not people; their ids are marked so a listing narrowed by one
 # asks for its artist
 ARTIST_ID = 'artist:'
+# The count of a value's items of a type, which the server gives with the field ItemCounts
+COUNT_FIELDS = {'movie': 'MovieCount', 'tvshow': 'SeriesCount', 'episode': 'EpisodeCount',
+                'musicvideo': 'MusicVideoCount', 'album': 'AlbumCount', 'song': 'SongCount'}
 
 # Fields every listed item is asked with, and those Kodi's details add. People (cast, directors,
 # writers) are slow for the server to give, so only the details bring them
@@ -456,8 +459,8 @@ class Lister:
             return self._music_people(kind, request.getRole(), parent, query, method, descending,
                                       page)
         if kind in ('genre', 'studio', 'tag', 'year', 'person'):
-            return self._values(kind, of, request.getRole(), parent, query, method, descending,
-                                page)
+            return self._values(request, kind, of, request.getRole(), parent, query, method,
+                                descending, page)
         if kind == 'role' and of in ('movie', 'tvshow', 'episode', 'musicvideo'):
             if parent or query.params or query.played_after is not None:
                 raise Unsupported('roles of a node or query')
@@ -481,7 +484,10 @@ class Lister:
         if kind == 'artist':
             entries = self._artists(params, query.roles)
         else:
-            entries, _ = self.client.items(**params)
+            entries, total = self.client.items(**params)
+            # Filtered below, the listing has fewer items than the server counted
+            if kind != 'set' and query.played_after is None:
+                request.setTotal(total)
         if kind == 'set':
             # Kodi's library has no empty sets: a set goes with its last movie
             entries = [e for e in entries if e.get('ChildCount')]
@@ -601,7 +607,7 @@ class Lister:
                                  imageTypeLimit=1)
         return _value_item(person_id, entry.get('Name', ''), entry, 'person') if entry else None
 
-    def _values(self, kind, of, role, parent, query, method, descending, page):
+    def _values(self, request, kind, of, role, parent, query, method, descending, page):
         if parent or query.params or query.played_after is not None:
             raise Unsupported(f'{kind}s of a node or query')
         if method not in ('', 'none', 'label', 'title', 'sorttitle', 'random'):
@@ -631,6 +637,8 @@ class Lister:
             result = self.client.get('Artists', **params) or {}
             return [_value_item(ARTIST_ID + a['Id'], a.get('Name', ''), a)
                     for a in result.get('Items', [])]
+        # The server counts a value's items of each type, in any role: exact only without one
+        count = COUNT_FIELDS.get(of) if 'total' in request.getDetails() and not role else None
         if kind == 'person':
             params = {k: v for k, v in params.items()
                       if k not in ('includeItemTypes', 'recursive', 'sortBy', 'sortOrder')}
@@ -641,11 +649,24 @@ class Lister:
             # Only the name and the primary image are used: no user data, other fields or other
             # images, which the server works out per person
             params.update(enableUserData=False, enableImageTypes='Primary', imageTypeLimit=1)
+            if count:
+                params['fields'] = 'ItemCounts'
             result = self.client.get('Persons', **params) or {}
-            return [_value_item(p['Id'], p.get('Name', ''), p) for p in result.get('Items', [])]
-        endpoint = {'genre': 'Genres', 'studio': 'Studios', 'year': 'Years'}[kind]
-        result = self.client.get(endpoint, **params) or {}
-        return [_value_item(v.get('Name', ''), v.get('Name', '')) for v in result.get('Items', [])]
+            items = [(_value_item(p['Id'], p.get('Name', ''), p), p)
+                     for p in result.get('Items', [])]
+        else:
+            endpoint = {'genre': 'Genres', 'studio': 'Studios', 'year': 'Years'}[kind]
+            if count:
+                params['fields'] = 'ItemCounts'
+            result = self.client.get(endpoint, **params) or {}
+            items = [(_value_item(v.get('Name', ''), v.get('Name', '')), v)
+                     for v in result.get('Items', [])]
+        if 'TotalRecordCount' in result:
+            request.setTotal(result['TotalRecordCount'])
+        for item, entry in items:
+            if count and entry.get(count) is not None:
+                item.setTotal(entry[count])
+        return [item for item, _ in items]
 
     def items_of(self, kind, ids, details=()):
         """The items of a type with these ids, those the server has, in one request."""

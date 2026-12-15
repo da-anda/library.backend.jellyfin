@@ -1,3 +1,6 @@
+2.8.0
+- The totals of listings, and the number of movies, shows, albums, ... of people in any role, genres, studios and years where Kodi asks for it (detail "total")
+
 2.7.0
 - Give music artists as persons (ids marked "artist:"), in the roles album artist and artist or in any; a person's albums as album artist or in any role; the roles of music; roles compared case-insensitively
 - The date albums and songs were added to the server
