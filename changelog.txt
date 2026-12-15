@@ -1,3 +1,6 @@
+2.5.0
+- Give an item's versions (its media sources) as variants: the hint with every listing, the versions with their names as editions when Kodi asks for them; the item's own media source is the default
+
 2.4.2
 - Give an item's source with setSource(), as Kodi's API names it now
 

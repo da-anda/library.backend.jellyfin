@@ -42,8 +42,10 @@ ARTIST_ID = 'artist:'
 # Fields every listed item is asked with, and those Kodi's details add. People (cast, directors,
 # writers) are slow for the server to give, so only the details bring them
 FIELDS = ['Overview', 'Genres', 'Studios', 'ProviderIds', 'DateCreated', 'SortName',
-          'OriginalTitle', 'Taglines', 'ProductionLocations', 'RecursiveItemCount', 'ChildCount']
-DETAIL_FIELDS = {'tag': 'Tags', 'streamdetails': 'MediaStreams', 'cast': 'People'}
+          'OriginalTitle', 'Taglines', 'ProductionLocations', 'RecursiveItemCount', 'ChildCount',
+          'MediaSourceCount']
+DETAIL_FIELDS = {'tag': 'Tags', 'streamdetails': 'MediaStreams', 'cast': 'People',
+                 'variants': 'MediaSources'}
 
 # Kodi's art types and Jellyfin's image types; the primary image is a poster or a thumb
 PRIMARY_ART = {'movie': 'poster', 'tvshow': 'poster', 'season': 'poster', 'set': 'poster',
@@ -345,7 +347,44 @@ def to_item(entry, kodi_type=None, details=()):
         item.setExternalIds(ids)
     if kodi_type in PLAYABLE:
         item.setSource(_source(entry))
+        if (entry.get('MediaSourceCount') or 0) > 1:
+            item.setHasVariants(True)
+            sources = entry.get('MediaSources') or []
+            if 'variants' in details and sources:
+                # The item's own media source is its default version, else the first
+                default = next((s['Id'] for s in sources if s.get('Id') == entry['Id']),
+                               sources[0].get('Id'))
+                for source in sources:
+                    item.addVariant(_variant_item(entry, source, kodi_type, details,
+                                                  source.get('Id') == default))
     return item
+
+
+def _variant_item(entry, source, kodi_type, details, default):
+    """A version of an item: one of its media sources, an item of its own on the server (an
+    alternate version), with what differs from the item. Kodi takes the rest from the item."""
+    variant = kodilibrary.Item(source['Id'], kodi_type)
+    # The server names a version freely, often by its edition
+    if source.get('Name'):
+        variant.setLabels({'edition': source['Name']})
+    variant.setDefaultVariant(default)
+    tag = variant.getVideoInfoTag()
+    runtime = int((source.get('RunTimeTicks') or 0) / TICKS)
+    if runtime:
+        tag.setDuration(runtime)
+    if 'streamdetails' in details:
+        _add_streams(tag, source)
+    if default:
+        # The server gives the play state of the item, which plays its default version
+        user = entry.get('UserData') or {}
+        tag.setPlaycount(user.get('PlayCount') or (1 if user.get('Played') else 0))
+        if user.get('LastPlayedDate'):
+            tag.setLastPlayed(_date(user['LastPlayedDate']))
+        position = (user.get('PlaybackPositionTicks') or 0) / TICKS
+        if position:
+            tag.setResumePoint(position, runtime or int((entry.get('RunTimeTicks') or 0) / TICKS))
+    variant.setSource(_source(source))
+    return variant
 
 
 def _value_item(value_id, label, entry=None, kind=''):
