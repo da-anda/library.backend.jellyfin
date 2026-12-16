@@ -234,6 +234,8 @@ class Backend(kodilibrary.Backend):
             entry = self._call(self.client.item, item_id)
             if not entry:
                 raise RuntimeError(f'no item {item_id}')
+            # The server gives it, but fails to read it back (TrickplayInfoDto)
+            entry.pop('Trickplay', None)
             if changes.hasTitle():
                 entry['Name'] = changes.getTitle()
             if changes.hasSortTitle():

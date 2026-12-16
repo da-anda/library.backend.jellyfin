@@ -1,3 +1,6 @@
+2.9.1
+- A title edit posts the item without its trickplay data, which the server gives but fails to read back (500)
+
 2.9.0
 - Genres, studios, tags, years and roles store nothing, people only their images and a refresh, as Kodi now offers what a backend declares for any of its items
 - Music artists are refreshed and get their art by the server's id
