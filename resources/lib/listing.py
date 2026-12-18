@@ -33,6 +33,8 @@ def _within(parent_type, kind):
 # Values a listing can be narrowed by, and the /Items parameter taking the value
 VALUE_PARAMS = {'genre': 'genres', 'tag': 'tags', 'studio': 'studios', 'year': 'years',
                 'person': 'personIds'}
+# The category types the server keeps values of as items, and the /Items parameter taking their ids
+CATEGORY_PARAMS = {'genre': 'genreIds', 'studio': 'studioIds'}
 # Kodi's roles of people and Jellyfin's person types
 ROLES = {'actor': 'Actor', 'director': 'Director', 'writer': 'Writer'}
 # Music video artists are artists, not people; their ids are marked so a listing narrowed by one
@@ -94,6 +96,27 @@ EXTERNAL_IDS = {'Imdb': 'imdb', 'Tmdb': 'tmdb', 'Tvdb': 'tvdb', 'TmdbCollection'
                 'MusicBrainzReleaseGroup': 'musicbrainzreleasegroup'}
 # For songs Jellyfin keeps the release track id too; the recording id names the song
 TRACK_IDS = ('MusicBrainzRecording', 'MusicBrainzTrack')
+
+
+def _category(category_type, name, value_id='', image_tags=None):
+    """A genre, studio or country, with the server's id where it keeps the value as an item."""
+    category = kodilibrary.Category(category_type, name)
+    if value_id:
+        category.setId(value_id)
+    if value_id and (image_tags or {}).get('Primary'):
+        category.setArt({'thumb': image_path(value_id, 'Primary', image_tags['Primary'])})
+    return category
+
+
+def _add_categories(item, entry, music=False):
+    for genre in entry.get('GenreItems') or [{'Name': g} for g in entry.get('Genres') or []]:
+        item.addCategory(_category('genre', genre.get('Name', ''), genre.get('Id', '')))
+    if music:
+        return
+    for studio in entry.get('Studios') or []:
+        item.addCategory(_category('studio', studio.get('Name', ''), studio.get('Id', '')))
+    for country in entry.get('ProductionLocations') or []:
+        item.addCategory(_category('country', country))
 
 
 def image_path(item_id, image_type, tag, index=None):
@@ -222,9 +245,7 @@ def _video_item(entry, kodi_type, details):
         tag.setPlot(entry['Overview'])
     if entry.get('Taglines'):
         tag.setTagLine(entry['Taglines'][0])
-    tag.setGenres(entry.get('Genres') or [])
-    tag.setStudios([s.get('Name', '') for s in entry.get('Studios') or []])
-    tag.setCountries(entry.get('ProductionLocations') or [])
+    _add_categories(item, entry)
     if 'tag' in details:
         tag.setTags(entry.get('Tags') or [])
     if entry.get('ProductionYear'):
@@ -337,7 +358,7 @@ def _music_item(entry, kodi_type, details):
             track_id = next((provider_ids[k] for k in TRACK_IDS if provider_ids.get(k)), '')
             if track_id:
                 tag.setMusicBrainzTrackID(track_id)
-    tag.setGenres(entry.get('Genres') or [])
+    _add_categories(item, entry, music=True)
     if entry.get('ProductionYear'):
         tag.setYear(entry['ProductionYear'])
     if entry.get('PremiereDate'):
@@ -451,7 +472,10 @@ class Lister:
             request.refuse()
             return f'refused: {e}'
         for item in items:
-            request.addItem(item)
+            if isinstance(item, kodilibrary.Category):
+                request.addCategory(item)
+            else:
+                request.addItem(item)
         return (f'{len(items)} items in {time.monotonic() - started:.1f} s, '
                 f'{self.client.waited:.1f} s of it waiting for the server')
 
@@ -479,6 +503,10 @@ class Lister:
         if of in ('artist', 'album', 'song') and kind in ('person', 'role'):
             return self._music_people(kind, request.getRole(), parent, query, method, descending,
                                       page)
+        if kind == 'category':
+            kind = request.getCategoryType()
+            if kind not in CATEGORY_PARAMS:
+                raise Unsupported(f'category type {kind}')
         if kind in ('genre', 'studio', 'tag', 'year', 'person'):
             return self._values(request, kind, of, request.getRole(), parent, query, method,
                                 descending, page)
@@ -607,6 +635,14 @@ class Lister:
             if param in params:
                 raise Unsupported('artist and a rule on it')
             params[param] = parent_id[len(ARTIST_ID):]
+        elif parent_type == 'category':
+            category_type = parent.getCategoryType()
+            if category_type not in CATEGORY_PARAMS:
+                raise Unsupported(f'items of a {category_type}')
+            param = CATEGORY_PARAMS[category_type]
+            if param in params:
+                raise Unsupported(f'{category_type} and a rule on it')
+            params[param] = parent_id
         elif parent_type in VALUE_PARAMS:
             param = VALUE_PARAMS[parent_type]
             if param in params:
@@ -683,9 +719,15 @@ class Lister:
             endpoint = {'genre': 'Genres', 'studio': 'Studios', 'year': 'Years'}[kind]
             if count:
                 params['fields'] = 'ItemCounts'
+            if kind in CATEGORY_PARAMS:
+                params.update(enableImageTypes='Primary', imageTypeLimit=1)
             result = self.client.get(endpoint, **params) or {}
-            items = [(_value_item(v.get('Name', ''), v.get('Name', '')), v)
-                     for v in result.get('Items', [])]
+            if kind in CATEGORY_PARAMS:
+                items = [(_category(kind, v.get('Name', ''), v.get('Id', ''), v.get('ImageTags')), v)
+                         for v in result.get('Items', [])]
+            else:
+                items = [(_value_item(v.get('Name', ''), v.get('Name', '')), v)
+                         for v in result.get('Items', [])]
         if 'TotalRecordCount' in result:
             request.setTotal(result['TotalRecordCount'])
         for item, entry in items:
