@@ -778,8 +778,18 @@ class Lister:
         """The items of a type with these ids, those the server has, in one request."""
         if kind not in JELLYFIN_TYPES:
             raise Unsupported(f'ids of {kind}')
-        entries, _ = self.client.items(ids=','.join(ids), fields=fields_for(details),
-                                       enableUserData=True, imageTypeLimit=1)
+        params = {'fields': fields_for(details), 'enableUserData': True, 'imageTypeLimit': 1}
+        entries, _ = self.client.items(ids=','.join(ids), **params)
+        # The server's listing leaves out the alternate versions of a movie, which are items of
+        # their own; asked for alone, it gives them
+        listed = {e.get('Id') for e in entries}
+        for item_id in (i for i in ids if i not in listed):
+            try:
+                entry = self.client.item(item_id, **params)
+            except ApiError:
+                entry = None
+            if entry:
+                entries.append(entry)
         self._remember(entries)
         return [i for i in (to_item(e, kind, details) for e in entries
                             if KODI_TYPES.get(e.get('Type')) == kind) if i]
