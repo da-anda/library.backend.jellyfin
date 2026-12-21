@@ -1,3 +1,7 @@
+2.10.1
+- Movie listings hold movies only: the server no longer groups them into their sets by its own preference, which listed sets as movies that couldn't be opened; Kodi groups them by its own setting
+- An item of another type than asked for is listed as its own type
+
 2.9.1
 - A title edit posts the item without its trickplay data, which the server gives but fails to read back (500)
 
