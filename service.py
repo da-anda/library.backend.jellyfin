@@ -4,13 +4,18 @@ It answers what maps onto Jellyfin's /Items parameters and refuses the rest. Pla
 ratings, artwork, titles, refreshing and removing go to the server. Items play from the server's
 static streams, and art is given relative to the server, so the token only reaches Kodi through
 describeAccess() and resolveSource(). The server's websocket messages tell Kodi what changed there.
+What Kodi plays of the server is reported to it, so it shows on the server's dashboard; the server
+can't control Kodi's playback.
 """
 import os
+import queue
 import re
 import socket
 import sys
 import threading
 import time
+import urllib.parse
+import uuid
 
 import kodilibrary
 import xbmc
@@ -18,6 +23,7 @@ import xbmcaddon
 import xbmcvfs
 
 ADDON = xbmcaddon.Addon()
+ADDON_ID = ADDON.getAddonInfo('id')
 sys.path.insert(0, os.path.join(xbmcvfs.translatePath(ADDON.getAddonInfo('path')), 'resources',
                                 'lib'))
 
@@ -36,6 +42,11 @@ CONTENT_OF = {'movie': 'movies', 'set': 'movies', 'tvshow': 'tvshows', 'season':
 CHECK_INTERVAL = 60
 # How long a change the backend stored itself isn't reported again when the server announces it
 OWN_WRITE_SECONDS = 10
+# How often the server is told how far playback is, in seconds
+PROGRESS_INTERVAL = 10
+# How many sources it handed out it remembers, to know them when Kodi plays them
+SOURCES_KEPT = 20
+PLAY_STATE = ('PlayCount', 'Played', 'LastPlayedDate', 'PlaybackPositionTicks')
 
 
 def log(message, level=xbmc.LOGINFO):
@@ -71,6 +82,12 @@ class Backend(kodilibrary.Backend):
         self.online = True
         self.own_writes = {}
         self.lock = threading.Lock()
+        # What resolveSource() handed out, by the item's id
+        self.sources = {}
+        # The play state to give the server back when playback of an item stops: as it was
+        # before, with what Kodi stored meanwhile
+        self.played = {}
+        self.play_state_lock = threading.Lock()
         self.configure()
 
     def configure(self):
@@ -113,7 +130,15 @@ class Backend(kodilibrary.Backend):
                 self.notifyContentChanged(content_type)
 
     def check(self):
-        self.set_online(self.sign_in())
+        online = self.sign_in()
+        if online:
+            try:
+                self.client.post('Sessions/Capabilities/Full',
+                                 {'PlayableMediaTypes': ['Video', 'Audio'], 'SupportedCommands': [],
+                                  'SupportsMediaControl': False})
+            except (Unreachable, ApiError) as e:
+                log(f'can\'t tell the server the capabilities: {e}', xbmc.LOGDEBUG)
+        self.set_online(online)
 
     def _call(self, function, *args, **kwargs):
         try:
@@ -131,6 +156,10 @@ class Backend(kodilibrary.Backend):
         with self.lock:
             self.own_writes[reference.getId()] = time.monotonic()
         self.notifyChanged([reference], aspects)
+
+    def own_write(self, item_id):
+        with self.lock:
+            self.own_writes[item_id] = time.monotonic()
 
     def is_own_write(self, item_id):
         with self.lock:
@@ -187,15 +216,53 @@ class Backend(kodilibrary.Backend):
         source = next((s for s in entry.get('MediaSources') or []
                        if s.get('Id') == request.getSourceId()), {})
         path = source.get('Path') or entry.get('Path')
+        direct_path = None
         if path and source.get('Protocol', 'File') == 'File':
+            direct_path = path
             direct = kodilibrary.PlaybackOption(path)
             direct.setPlayMethod('directpath')
             request.addPlaybackOption(direct)
         stream = kodilibrary.PlaybackOption(url)
         stream.setHeaders(self.client.headers())
         request.addPlaybackOption(stream)
+        user_data = entry.get('UserData') or {}
+        with self.lock:
+            self.sources.pop(reference.getId(), None)
+            self.sources[reference.getId()] = {
+                'ItemId': reference.getId(), 'MediaSourceId': request.getSourceId(),
+                'PlaySessionId': uuid.uuid4().hex, 'path': direct_path,
+                'play_state': {k: user_data[k] for k in PLAY_STATE if k in user_data}}
+            while len(self.sources) > SOURCES_KEPT:
+                del self.sources[next(iter(self.sources))]
         log(f'resolve {reference.getType()}/{reference.getId()}: '
             f'{path + " or " if path else ""}{url}')
+
+    def source_played(self, file, item_path):
+        """What it handed out for a file Kodi plays, and the server's name of how it's played;
+        None if it isn't its."""
+        file = file.split('|', 1)[0]
+        url = urllib.parse.urlsplit(file)
+        stream = re.search(r'/(?:Videos|Audio)/([^/]+)/stream$', url.path)
+        with self.lock:
+            if stream and file.startswith(self.client.server + '/'):
+                source_id = dict(urllib.parse.parse_qsl(url.query)).get('mediaSourceId')
+                given = self.sources.get(stream[1])
+                if given and given['MediaSourceId'] == source_id:
+                    return given, 'DirectStream'
+                return None
+            given = next((g for g in self.sources.values() if g['path'] == file), None)
+            if given:
+                return given, 'DirectPlay'
+            # A file Kodi reaches by path substitution is known by the item's path:
+            # media://backends/<provider>/<instance>/items/<type>/<id>[/variant/<variant id>]
+            parts = [urllib.parse.unquote(p) for p in item_path.split('?', 1)[0].split('/')]
+            if parts[:6] != ['media:', '', 'backends', ADDON_ID, instance_of(self.settings),
+                             'items'] or len(parts) < 8:
+                return None
+            item_id = parts[9] if len(parts) > 9 and parts[8] == 'variant' and parts[9] \
+                else parts[7]
+            given = self.sources.get(item_id)
+            return (given, 'DirectStream' if stream else 'DirectPlay') if given else None
 
     def describeAccess(self, request):
         request.setBaseUrl(self.client.server + '/')
@@ -220,8 +287,11 @@ class Backend(kodilibrary.Backend):
             user_data['Rating'] = changes.getUserRating()
             aspects.append('userrating')
         if user_data:
-            self._call(self.client.post, f'UserItems/{item_id}/UserData', user_data,
-                       userId=self.client.user_id)
+            with self.play_state_lock:
+                self._call(self.client.post, f'UserItems/{item_id}/UserData', user_data,
+                           userId=self.client.user_id)
+                if item_id in self.played:
+                    self.played[item_id].update(user_data)
 
         art_types = changes.getArtTypes()
         for art_type in art_types:
@@ -359,6 +429,121 @@ class Announcements:
                 backend.notifyContentChanged(content_type)
 
 
+class Playback(xbmc.Player):
+    """Reports to the server what Kodi plays of it: when it starts, how far it is, and when it
+    stops. The callbacks only queue what happened; the reports go from another thread."""
+
+    def __init__(self, backend, monitor):
+        super().__init__()
+        self.backend = backend
+        self.monitor = monitor
+        self.events = queue.Queue()
+        self.playing = None
+        self.position = 0.0
+        self.paused = False
+        self.reported = 0.0
+
+    def _queue(self, *event):
+        self.events.put(event)
+
+    def onAVStarted(self):
+        try:
+            self._queue('start', self.getPlayingFile(), self.getPlayingItem().getPath(),
+                        self.getTime())
+        except RuntimeError:
+            pass
+
+    def _progress(self, paused):
+        try:
+            self._queue('progress', paused, self.getTime())
+        except RuntimeError:
+            pass
+
+    def onPlayBackPaused(self):
+        self._progress(True)
+
+    def onPlayBackResumed(self):
+        self._progress(False)
+
+    def onPlayBackSeek(self, position, offset):
+        self._queue('progress', None, position / 1000)
+
+    def onPlayBackStopped(self):
+        self._queue('stop')
+
+    onPlayBackEnded = onPlayBackError = onPlayBackStopped
+
+    def run(self):
+        while not self.monitor.abortRequested():
+            try:
+                event = self.events.get(timeout=1)
+            except queue.Empty:
+                event = None
+            self.handle(event)
+
+    def handle(self, event):
+        """Reports an event the callbacks queued; None checks whether progress is due."""
+        kind = event[0] if event else None
+        if kind in ('start', 'stop') and self.playing:
+            self.stop()
+        if kind == 'start':
+            found = self.backend.source_played(event[1], event[2])
+            if not found:
+                return
+            given, method = found
+            self.playing = dict(given, PlayMethod=method)
+            self.position, self.paused = event[3], False
+            with self.backend.play_state_lock:
+                self.backend.played[given['ItemId']] = dict(given['play_state'])
+            self.report(self.playing['ItemId'], 'Sessions/Playing', self.info())
+        elif self.playing and kind == 'progress':
+            if event[1] is not None:
+                self.paused = event[1]
+            self.position = event[2]
+            self.report(self.playing['ItemId'], 'Sessions/Playing/Progress', self.info())
+        elif self.playing and kind is None:
+            try:
+                self.position = self.getTime()
+            except RuntimeError:
+                pass
+            if time.monotonic() - self.reported >= PROGRESS_INTERVAL:
+                self.report(self.playing['ItemId'], 'Sessions/Playing/Progress', self.info())
+
+    def info(self):
+        p = self.playing
+        return {'ItemId': p['ItemId'], 'MediaSourceId': p['MediaSourceId'],
+                'PlaySessionId': p['PlaySessionId'], 'PlayMethod': p['PlayMethod'],
+                'CanSeek': True, 'IsPaused': self.paused,
+                'PositionTicks': int(self.position * TICKS)}
+
+    def stop(self):
+        p, self.playing = self.playing, None
+        backend = self.backend
+        with backend.play_state_lock:
+            self.report(p['ItemId'], 'Sessions/Playing/Stopped',
+                        {'ItemId': p['ItemId'], 'MediaSourceId': p['MediaSourceId'],
+                         'PlaySessionId': p['PlaySessionId'],
+                         'PositionTicks': int(self.position * TICKS)})
+            # The server counts plays and keeps resume points of its own when told of playback;
+            # the play state Kodi stored stands
+            play_state = backend.played.pop(p['ItemId'], None)
+            if play_state:
+                self.report(p['ItemId'], f'UserItems/{p["ItemId"]}/UserData', play_state,
+                            userId=backend.client.user_id)
+
+    def report(self, item_id, path, body, **params):
+        """Posts a report; the server's announcement of the play state it changes isn't
+        reported to Kodi, and a failure doesn't disturb playback."""
+        self.reported = time.monotonic()
+        self.backend.own_write(item_id)
+        try:
+            self.backend.client.post(path, body, **params)
+        except (Unreachable, ApiError) as e:
+            log(f'can\'t report playback ({path}): {e}', xbmc.LOGDEBUG)
+        finally:
+            self.backend.own_write(item_id)
+
+
 class Settings(xbmc.Monitor):
     def __init__(self, backend):
         super().__init__()
@@ -398,6 +583,8 @@ if kodilibrary.register(backend, instance_of(backend.settings)):
     log(f'serving {instance_of(backend.settings)}')
     settings.announcements = Announcements(backend, settings)
     threading.Thread(target=settings.announcements.run, daemon=True).start()
+    playback = Playback(backend, settings)
+    threading.Thread(target=playback.run, daemon=True).start()
     backend.serve()
 else:
     log('could not register', xbmc.LOGERROR)
