@@ -526,6 +526,8 @@ class Lister:
         params['fields'] = fields_for(details) + (',ChildCount' if kind == 'set' else '')
         params['enableUserData'] = True
         params['imageTypeLimit'] = 1
+        # Grouping movies into sets is Kodi's, by its own setting
+        params['collapseBoxSetItems'] = False
         if parent:
             self._narrow(params, parent, kind, request.isRecursive())
         if query.roles is not None and kind != 'artist':
@@ -545,7 +547,7 @@ class Lister:
             entries = [e for e in entries
                        if _date((e.get('UserData') or {}).get('LastPlayedDate')) > after]
         self._remember(entries)
-        return [i for i in (to_item(e, kind, details) for e in entries) if i]
+        return [i for i in (to_item(e, details=details) for e in entries) if i]
 
     def _music_people(self, kind, role, parent, query, method, descending, page):
         """The people of music: its artists, as persons (ids marked "artist:"), in a role or in
