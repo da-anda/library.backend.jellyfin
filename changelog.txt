@@ -1,3 +1,7 @@
+2.13.0
+- Extras: a movie's or show's local trailers and special features (behind the scenes, deleted scenes, interviews, …) are listed as its extras, trailers first, in the server's order; audio extras play as audio. Kodi offers them for items the server counts extras of
+- The server keeps no links between items, so it gives no related items
+
 2.12.0
 - What Kodi plays of the server shows on its dashboard: start, progress (every 10 seconds and on pause, resume and seek) and stop are reported, with the play method and the position; the server can't control Kodi's playback
 - The play state Kodi stores stands: what the server counts and keeps of its own when told of playback is set back to Kodi's when it stops, and its announcements of it aren't reported to Kodi

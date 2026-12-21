@@ -53,7 +53,7 @@ COUNT_FIELDS = {'movie': 'MovieCount', 'tvshow': 'SeriesCount', 'episode': 'Epis
 # writers) are slow for the server to give, so only the details bring them
 FIELDS = ['Overview', 'Genres', 'Studios', 'ProviderIds', 'DateCreated', 'SortName',
           'OriginalTitle', 'Taglines', 'ProductionLocations', 'RecursiveItemCount', 'ChildCount',
-          'MediaSourceCount']
+          'MediaSourceCount', 'LocalTrailerCount', 'SpecialFeatureCount']
 DETAIL_FIELDS = {'tag': 'Tags', 'streamdetails': 'MediaStreams', 'cast': 'People',
                  'variants': 'MediaSources'}
 
@@ -89,6 +89,7 @@ MIME_TYPES = {'mkv': 'video/x-matroska', 'mp4': 'video/mp4', 'm4v': 'video/mp4',
               'mp3': 'audio/mpeg', 'flac': 'audio/flac', 'm4a': 'audio/mp4', 'ogg': 'audio/ogg',
               'opus': 'audio/ogg', 'wav': 'audio/wav', 'aac': 'audio/aac'}
 SOURCE_KINDS = {'Iso': 'discimage', 'Dvd': 'discfolder', 'BluRay': 'discfolder'}
+THEME_TYPES = ('ThemeSong', 'ThemeVideo')
 
 # Provider ids and the external ids Kodi knows them by
 EXTERNAL_IDS = {'Imdb': 'imdb', 'Tmdb': 'tmdb', 'Tvdb': 'tvdb', 'TmdbCollection': 'tmdb',
@@ -424,6 +425,8 @@ def to_item(entry, kodi_type=None, details=()):
     ids = _external_ids(entry, kodi_type)
     if ids:
         item.setExternalIds(ids)
+    if (entry.get('LocalTrailerCount') or 0) + (entry.get('SpecialFeatureCount') or 0):
+        item.setHasExtras(True)
     if kodi_type in PLAYABLE:
         item.setSource(_source(entry))
         if (entry.get('MediaSourceCount') or 0) > 1:
@@ -467,6 +470,37 @@ def _variant_item(entry, source, kodi_type, details, default):
             tag.setResumePoint(position, runtime or int((entry.get('RunTimeTicks') or 0) / TICKS))
     variant.setSource(_source(source))
     return variant
+
+
+def _extra_item(entry):
+    """An extra: one of the server's local trailers or special features, whatever its media,
+    which the MIME type of its source tells."""
+    item = kodilibrary.Item(entry['Id'], 'extra')
+    name = entry.get('Name', '')
+    item.setLabel(name)
+    tag = item.getVideoInfoTag()
+    tag.setTitle(name)
+    if entry.get('Overview'):
+        tag.setPlot(entry['Overview'])
+    runtime = int((entry.get('RunTimeTicks') or 0) / TICKS)
+    if runtime:
+        tag.setDuration(runtime)
+    user = entry.get('UserData') or {}
+    tag.setPlayCount(user.get('PlayCount') or (1 if user.get('Played') else 0))
+    if user.get('LastPlayedDate'):
+        tag.setLastPlayed(_date(user['LastPlayedDate']))
+    art = _art(entry, 'extra')
+    if art:
+        item.setArt(art)
+    item.setSource(_source(entry))
+    return item
+
+
+def _related_type(entry):
+    """Kodi's related type of an extra: a trailer, or any other kind the server keeps (behind the
+    scenes, deleted scene, interview, ...) as the generic extra."""
+    return 'trailer' if entry.get('ExtraType') == 'Trailer' or entry.get('Type') == 'Trailer' \
+        else 'extra'
 
 
 def _value_item(value_id, label, entry=None, kind=''):
@@ -524,6 +558,12 @@ class Lister:
             raise Unsupported('last played set without sorting by it')
         page = page_of(request.getStart(), request.getEnd(), query.limit)
         details = request.getDetails()
+        relation = request.getRelation()
+        if relation == 'extra':
+            return self._extras(parent, request.getRelatedType())
+        if relation:
+            # The server keeps no links between items
+            raise Unsupported(f'{relation} items')
 
         ids = request.getIds()
         if ids:
@@ -774,6 +814,28 @@ class Lister:
                 item.setTotal(entry[count])
         return [item for item, _ in items]
 
+    def _extras(self, parent, related_type):
+        """An item's local trailers, then its special features, in the server's order."""
+        if not parent:
+            raise Unsupported('extras of nothing')
+        entries = []
+        for path in ('LocalTrailers', 'SpecialFeatures'):
+            for entry in self.client.get(f'Items/{parent.getId()}/{path}',
+                                         userId=self.client.user_id) or []:
+                # Theme songs and videos play behind the item; they aren't extras to choose
+                if entry.get('ExtraType') not in THEME_TYPES and \
+                        all(e['Id'] != entry['Id'] for e in entries):
+                    entries.append(entry)
+        items = []
+        for position, entry in enumerate(entries):
+            kind = _related_type(entry)
+            if related_type and kind != related_type:
+                continue
+            item = _extra_item(entry)
+            item.setRelatedType(kind, position)
+            items.append(item)
+        return items
+
     def items_of(self, kind, ids, details=()):
         """The items of a type with these ids, those the server has, in one request."""
         if kind not in JELLYFIN_TYPES:
@@ -798,6 +860,9 @@ class Lister:
         """The item of a type with an id; None if the server doesn't have it."""
         if kind == 'person':
             return self._person(item_id)
+        if kind == 'extra':
+            entry = self.client.item(item_id, fields=fields_for(details), enableUserData=True)
+            return _extra_item(entry) if entry else None
         if kind not in JELLYFIN_TYPES:
             return None
         try:
