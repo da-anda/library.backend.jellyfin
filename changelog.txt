@@ -1,3 +1,6 @@
+2.11.2
+- Alternate versions are found by their ids: the server's listing by ids leaves them out, so each is asked for alone, and every version of a movie gets its stream details
+
 2.11.1
 - Stream details as Kodi names them: HDR types (dolbyvision, hdr10, hdr10plus, hlg) with the Dolby Vision profile, and audio codecs by their profile (dtshd_ma, truehd_atmos, eac3_ddp_atmos, he_aac, …)
 
