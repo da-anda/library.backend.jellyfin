@@ -639,10 +639,12 @@ class Lister:
             category_type = parent.getCategoryType()
             if category_type not in CATEGORY_PARAMS:
                 raise Unsupported(f'items of a {category_type}')
-            param = CATEGORY_PARAMS[category_type]
+            # A value merged from several backends comes by its text: the server keeps no external
+            # ids of genres and studios
+            param = CATEGORY_PARAMS[category_type] if parent_id else VALUE_PARAMS[category_type]
             if param in params:
                 raise Unsupported(f'{category_type} and a rule on it')
-            params[param] = parent_id
+            params[param] = parent_id or parent.getValue()
         elif parent_type in VALUE_PARAMS:
             param = VALUE_PARAMS[parent_type]
             if param in params:
