@@ -1,3 +1,6 @@
+2.11.0
+- Versions are labelled by their file names as release names write them: an edition as Kodi names its version types ("Director's Cut", in Kodi's language) or an explicit {edition-…}, and a release ("Blu-ray Remux", "WEB-DL"); the server's name only for a file name without labels
+
 2.10.1
 - Movie listings hold movies only: the server no longer groups them into their sets by its own preference, which listed sets as movies that couldn't be opened; Kodi groups them by its own setting
 - An item of another type than asked for is listed as its own type
