@@ -206,6 +206,38 @@ def _external_ids(entry, kodi_type):
     return ids
 
 
+# The server's video ranges and ffmpeg's profiles of audio codecs, as Kodi names them
+HDR_TYPES = {'HDR10': 'hdr10', 'HDR10Plus': 'hdr10plus', 'HLG': 'hlg'}
+AUDIO_PROFILES = {
+    'dts': {'DTS-HD MA': 'dtshd_ma', 'DTS-HD MA + DTS:X': 'dtshd_ma_x',
+            'DTS-HD MA + DTS:X IMAX': 'dtshd_ma_x_imax', 'DTS-HD HRA': 'dtshd_hra',
+            'DTS-ES': 'dts_es', 'DTS 96/24': 'dts_96_24', 'DTS Express': 'dts_express'},
+    'aac': {'LC': 'aac_lc', 'HE-AAC': 'he_aac', 'HE-AACv2': 'he_aac_v2', 'SSR': 'aac_ssr',
+            'LTP': 'aac_ltp'},
+    'eac3': {'Dolby Digital Plus + Dolby Atmos': 'eac3_ddp_atmos'},
+    'truehd': {'Dolby TrueHD + Dolby Atmos': 'truehd_atmos'},
+}
+
+
+def _hdr(stream):
+    """The HDR type and detail of a video stream: a Dolby Vision profile, with the compatibility
+    of its base layer for profile 8."""
+    range_type = stream.get('VideoRangeType') or ''
+    if range_type.startswith('DOVI') and range_type != 'DOVIInvalid':
+        profile = stream.get('DvProfile')
+        detail = str(profile) if profile else ''
+        if profile == 8 and stream.get('DvBlSignalCompatibilityId') is not None:
+            detail += f".{stream['DvBlSignalCompatibilityId']}"
+        return 'dolbyvision', detail
+    return HDR_TYPES.get(range_type, ''), ''
+
+
+def _audio_codec(stream):
+    codec = (stream.get('Codec') or '').lower()
+    codec = 'dts' if codec == 'dca' else codec
+    return AUDIO_PROFILES.get(codec, {}).get(stream.get('Profile') or '', codec)
+
+
 def _add_streams(tag, entry):
     duration = int((entry.get('RunTimeTicks') or 0) / TICKS)
     for stream in entry.get('MediaStreams') or []:
@@ -215,11 +247,10 @@ def _add_streams(tag, entry):
             aspect = width / height if height else 0.0
             tag.addVideoStream(xbmc.VideoStreamDetail(
                 width, height, aspect, duration, (stream.get('Codec') or '').lower(), '',
-                stream.get('Language') or '', (stream.get('VideoRangeType') or '').lower()
-                if stream.get('VideoRange') == 'HDR' else ''))
+                stream.get('Language') or '', *_hdr(stream)))
         elif kind == 'Audio':
             tag.addAudioStream(xbmc.AudioStreamDetail(stream.get('Channels') or -1,
-                                                      (stream.get('Codec') or '').lower(),
+                                                      _audio_codec(stream),
                                                       stream.get('Language') or ''))
         elif kind == 'Subtitle':
             tag.addSubtitleStream(xbmc.SubtitleStreamDetail(stream.get('Language') or ''))

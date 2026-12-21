@@ -1,3 +1,6 @@
+2.11.1
+- Stream details as Kodi names them: HDR types (dolbyvision, hdr10, hdr10plus, hlg) with the Dolby Vision profile, and audio codecs by their profile (dtshd_ma, truehd_atmos, eac3_ddp_atmos, he_aac, …)
+
 2.11.0
 - Versions are labelled by their file names as release names write them: an edition as Kodi names its version types ("Director's Cut", in Kodi's language) or an explicit {edition-…}, and a release ("Blu-ray Remux", "WEB-DL"); the server's name only for a file name without labels
 
