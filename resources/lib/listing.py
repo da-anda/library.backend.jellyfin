@@ -6,6 +6,7 @@ import xbmc
 
 from jellyfin.client import TICKS, ApiError
 from query import Query, Unsupported, page_of, sort_of
+from variant_labels import labels_of
 
 # Kodi's media types and Jellyfin's item types
 JELLYFIN_TYPES = {'movie': 'Movie', 'tvshow': 'Series', 'season': 'Season', 'episode': 'Episode',
@@ -411,9 +412,12 @@ def _variant_item(entry, source, kodi_type, details, default):
     """A version of an item: one of its media sources, an item of its own on the server (an
     alternate version), with what differs from the item. Kodi takes the rest from the item."""
     variant = kodilibrary.Item(source['Id'], kodi_type)
-    # The server names a version freely, often by its edition
-    if source.get('Name'):
-        variant.setLabels({'edition': source['Name']})
+    # The server names a version by rules of its own; its name only for a file name without labels
+    labels = labels_of(source.get('Path') or '', entry.get('Name', ''))
+    if not labels and source.get('Name'):
+        labels = {'edition': source['Name']}
+    if labels:
+        variant.setLabels(labels)
     variant.setDefaultVariant(default)
     tag = variant.getVideoInfoTag()
     runtime = int((source.get('RunTimeTicks') or 0) / TICKS)
