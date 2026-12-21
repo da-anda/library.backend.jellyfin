@@ -197,7 +197,7 @@ class Backend(kodilibrary.Backend):
 
     def resolveSource(self, request):
         reference = request.getReference()
-        if reference.getType() not in ('movie', 'episode', 'musicvideo', 'song'):
+        if reference.getType() not in ('movie', 'episode', 'musicvideo', 'song', 'extra'):
             return
         entry = self._call(self.client.item, reference.getId())
         if not entry:
@@ -208,7 +208,8 @@ class Backend(kodilibrary.Backend):
             log(f'resolve {reference.getType()}/{reference.getId()}: a disc folder, not playable',
                 xbmc.LOGWARNING)
             return
-        media = 'Audio' if reference.getType() == 'song' else 'Videos'
+        audio = reference.getType() == 'song' or entry.get('MediaType') == 'Audio'
+        media = 'Audio' if audio else 'Videos'
         url = self.client.url(f'{media}/{reference.getId()}/stream',
                               {'static': True, 'mediaSourceId': request.getSourceId(),
                                'deviceId': self.client.device_id})
