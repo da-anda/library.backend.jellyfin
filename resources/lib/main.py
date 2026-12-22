@@ -138,9 +138,67 @@ def test_connection():
     dialog.ok(get_localized_string(30104), get_localized_string(30210), *candidates)
 
 
+# The content types and their labels; a library's collection type names the content type it holds
+CONTENT_TYPES = (('movies', 30011), ('tvshows', 30012), ('musicvideos', 30014), ('music', 30013))
+
+
+def _libraries():
+    """The user's libraries on the server; None if it can't be reached."""
+    from jellyfin.client import ApiError, Client, Unreachable, server_url
+    client = Client(server_url(get_setting_string('server_address'), get_setting_bool('use_https')),
+                    get_setting_string('device_id'), get_setting_string('access_token'),
+                    get_setting_string('user_id'), get_setting_bool('verify_ssl'),
+                    int(get_setting_string('connect_timeout', '10') or 10))
+    try:
+        return (client.get('UserViews', userId=client.user_id) or {}).get('Items', [])
+    except (Unreachable, ApiError) as e:
+        log(f'Select libraries: {e}', xbmc.LOGWARNING)
+        return None
+
+
+def select_libraries():
+    """Lets the user choose, for each content type with several libraries that may hold it, all
+    libraries or one of them. A library without a collection type may hold any."""
+    dialog = xbmcgui.Dialog()
+    name = ADDON.getAddonInfo('name')
+    libraries = _libraries()
+    if libraries is None:
+        dialog.ok(name, get_localized_string(30202))
+        return
+    if not libraries:
+        dialog.ok(name, get_localized_string(30205))
+        return
+    chosen = {}
+    for content_type, label in CONTENT_TYPES:
+        chosen[content_type] = get_setting_string(f'library_{content_type}')
+        if not get_setting_bool(f'content_{content_type}'):
+            continue
+        fitting = [lib for lib in libraries if lib.get('CollectionType') in (content_type, None)]
+        if len(fitting) <= 1:
+            chosen[content_type] = ''
+            continue
+        ids = [''] + [lib['Id'] for lib in fitting]
+        labels = [get_localized_string(30208)] + [lib.get('Name', '') for lib in fitting]
+        index = dialog.select(get_localized_string(30206).format(get_localized_string(label)),
+                              labels, preselect=ids.index(chosen[content_type])
+                              if chosen[content_type] in ids else 0)
+        if index < 0:
+            return
+        chosen[content_type] = ids[index]
+    names = {lib['Id']: lib.get('Name', '') for lib in libraries}
+    for content_type, _ in CONTENT_TYPES:
+        set_setting_string(f'library_{content_type}', chosen[content_type])
+    set_setting_string('libraries_shown', ', '.join(
+        f'{get_localized_string(label)}: {names.get(chosen[t], chosen[t])}'
+        for t, label in CONTENT_TYPES if chosen[t]) or get_localized_string(30208))
+    log(f'Select libraries: {chosen}')
+
+
 if __name__ == '__main__':
     action = sys.argv[1] if len(sys.argv) > 1 else 'test_connection'
     if action == 'test_connection':
         test_connection()
+    elif action == 'select_libraries':
+        select_libraries()
     else:
         log(f'Unknown action: {action}', xbmc.LOGWARNING)

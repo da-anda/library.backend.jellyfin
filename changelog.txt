@@ -1,3 +1,7 @@
+2.15.0
+- The library choice is back, per content type: "Select libraries" under Content shows, for movies, TV shows, music videos and music, either all of the server's libraries (the default) or one of them, chosen from those of that type and those of mixed content. A content type narrowed to one library lists its items, genres, studios, years, tags and people, and finds items by id, from that library only. The server answers a listing from one library exactly, with its pages and totals; it has no way to ask several libraries at once, so it is one library or all. Sets may still come from every library, as the server may not narrow them to a library
+- Changing the choice makes Kodi list the content types again
+
 2.14.0
 - Disc stubs (.disc files of physical discs) are left out by default: movies, episodes and music videos the server marks as placeholders aren't listed or found by id, as they can't be played from the server. A setting under Content shows them again. Genres, years and people the server lists can't be narrowed the same way, so a value only stubs have still shows and leads to an empty listing
 

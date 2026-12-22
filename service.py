@@ -31,13 +31,9 @@ import art  # noqa: E402
 from jellyfin.client import TICKS, ApiError, Client, Unreachable, new_device_id, \
     server_url  # noqa: E402
 from jellyfin.websocket import Closed, WebSocket  # noqa: E402
-from listing import JELLYFIN_TYPES, KODI_TYPES, Lister, server_id  # noqa: E402
+from listing import JELLYFIN_TYPES, KODI_TYPES, Lister, content_of, server_id  # noqa: E402
 
 CONTENT_TYPES = ('movies', 'tvshows', 'musicvideos', 'music')
-# The content type Kodi's media types belong to; the settings turn content types on and off
-CONTENT_OF = {'movie': 'movies', 'set': 'movies', 'tvshow': 'tvshows', 'season': 'tvshows',
-              'episode': 'tvshows', 'musicvideo': 'musicvideos', 'artist': 'music',
-              'album': 'music', 'song': 'music'}
 # How often it checks whether the server can be reached while the websocket is down, in seconds
 CHECK_INTERVAL = 60
 # How long a change the backend stored itself isn't reported again when the server announces it
@@ -67,7 +63,9 @@ def read_settings():
             'device_id': device_id, 'token': addon.getSetting('access_token'),
             'user_id': addon.getSetting('user_id'),
             'content': {t for t in CONTENT_TYPES if addon.getSettingBool(f'content_{t}')},
-            'hide_stubs': addon.getSettingBool('hide_disc_stubs')}
+            'hide_stubs': addon.getSettingBool('hide_disc_stubs'),
+            'libraries': {t: addon.getSetting(f'library_{t}') for t in CONTENT_TYPES
+                          if addon.getSetting(f'library_{t}')}}
 
 
 def instance_of(settings):
@@ -96,7 +94,7 @@ class Backend(kodilibrary.Backend):
         s = self.settings
         self.client = Client(s['server'], s['device_id'], s['token'], s['user_id'],
                              s['verify_ssl'], s['timeout'])
-        self.lister = Lister(self.client, s['hide_stubs'])
+        self.lister = Lister(self.client, s['hide_stubs'], s['libraries'])
 
     # Connection
 
@@ -170,7 +168,7 @@ class Backend(kodilibrary.Backend):
     def serves(self, kind, of=''):
         """Whether the settings let it serve items of a kind; listings of a content type turned
         off are empty, so Kodi takes it as having none."""
-        content = CONTENT_OF.get(kind) or CONTENT_OF.get(of)
+        content = content_of(kind, of)
         return not content or content in self.settings['content']
 
     # Reading
@@ -557,14 +555,17 @@ class Settings(xbmc.Monitor):
                   self.backend.settings['username'], self.backend.settings['password'])
         content = self.backend.settings['content']
         hide_stubs = self.backend.settings['hide_stubs']
+        libraries = self.backend.settings['libraries']
         self.backend.configure()
         settings = self.backend.settings
         if before[1:] == (settings['server'], settings['username'], settings['password']):
-            # A content type turned on or off, or disc stubs shown or hidden: Kodi learns again what
-            # there is of it
+            # A content type turned on or off, disc stubs shown or hidden, or another library
+            # chosen: Kodi learns again what there is of it
             changed = content ^ settings['content']
             if hide_stubs != settings['hide_stubs']:
                 changed |= {'movies', 'tvshows', 'musicvideos'} & settings['content']
+            changed |= {t for t in settings['content']
+                        if libraries.get(t) != settings['libraries'].get(t)}
             for content_type in sorted(changed):
                 self.backend.notifyContentChanged(content_type)
             return
