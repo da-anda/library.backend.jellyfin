@@ -15,6 +15,8 @@ JELLYFIN_TYPES = {'movie': 'Movie', 'tvshow': 'Series', 'season': 'Season', 'epi
 KODI_TYPES = {v: k for k, v in JELLYFIN_TYPES.items()}
 MUSIC_TYPES = ('artist', 'album', 'song')
 PLAYABLE = ('movie', 'episode', 'musicvideo', 'song')
+# The types the server keeps disc stubs (.disc files) of, as placeholders
+STUB_TYPES = ('movie', 'episode', 'musicvideo')
 
 # What a parent of these types holds, listed by its id
 CHILDREN = {'tvshow': 'season', 'season': 'episode', 'set': 'movie', 'artist': 'album',
@@ -521,8 +523,9 @@ class Lister:
     """Lists a request's items from the server. Remembers the type of every item it gave, so a
     removed item can be named to Kodi by its type."""
 
-    def __init__(self, client):
+    def __init__(self, client, hide_stubs=False):
         self.client = client
+        self.hide_stubs = hide_stubs
         self.types = {}
 
     def _remember(self, entries):
@@ -603,6 +606,8 @@ class Lister:
         params['imageTypeLimit'] = 1
         # Grouping movies into sets is Kodi's, by its own setting
         params['collapseBoxSetItems'] = False
+        if self.hide_stubs and kind in STUB_TYPES:
+            params['isPlaceHolder'] = False
         if parent:
             self._narrow(params, parent, kind, request.isRecursive())
         if query.roles is not None and kind != 'artist':
@@ -841,7 +846,8 @@ class Lister:
         if kind not in JELLYFIN_TYPES:
             raise Unsupported(f'ids of {kind}')
         params = {'fields': fields_for(details), 'enableUserData': True, 'imageTypeLimit': 1}
-        entries, _ = self.client.items(ids=','.join(ids), **params)
+        stubs = {'isPlaceHolder': False} if self.hide_stubs and kind in STUB_TYPES else {}
+        entries, _ = self.client.items(ids=','.join(ids), **params, **stubs)
         # The server's listing leaves out the alternate versions of a movie, which are items of
         # their own; asked for alone, it gives them
         listed = {e.get('Id') for e in entries}
@@ -850,7 +856,7 @@ class Lister:
                 entry = self.client.item(item_id, **params)
             except ApiError:
                 entry = None
-            if entry:
+            if entry and not (stubs and entry.get('IsPlaceHolder')):
                 entries.append(entry)
         self._remember(entries)
         return [i for i in (to_item(e, kind, details) for e in entries

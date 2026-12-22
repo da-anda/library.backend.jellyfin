@@ -76,6 +76,14 @@ msgctxt "#30014"
 msgid "Music videos"
 msgstr ""
 
+msgctxt "#30015"
+msgid "Leave out disc stubs"
+msgstr ""
+
+msgctxt "#30016"
+msgid "Movies, episodes and music videos the server knows from .disc stub files of physical discs aren't listed: they can't be played from the server."
+msgstr ""
+
 msgctxt "#30040"
 msgid "Advanced"
 msgstr ""
