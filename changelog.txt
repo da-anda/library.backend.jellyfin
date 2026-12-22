@@ -1,3 +1,8 @@
+2.15.1
+- Select libraries asks the server for its libraries without channels and live TV, which aren't libraries and can take the server seconds to gather; the log tells how long the server took
+- After choosing, the settings open again with the choice shown: the settings dialog the button was pressed in kept the values it had before
+- The connection timeout is read as the number it is
+
 2.15.0
 - The library choice is back, per content type: "Select libraries" under Content shows, for movies, TV shows, music videos and music, either all of the server's libraries (the default) or one of them, chosen from those of that type and those of mixed content. A content type narrowed to one library lists its items, genres, studios, years, tags and people, and finds items by id, from that library only. The server answers a listing from one library exactly, with its pages and totals; it has no way to ask several libraries at once, so it is one library or all. Sets may still come from every library, as the server may not narrow them to a library
 - Changing the choice makes Kodi list the content types again

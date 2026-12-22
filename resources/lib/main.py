@@ -148,12 +148,15 @@ def _libraries():
     client = Client(server_url(get_setting_string('server_address'), get_setting_bool('use_https')),
                     get_setting_string('device_id'), get_setting_string('access_token'),
                     get_setting_string('user_id'), get_setting_bool('verify_ssl'),
-                    int(get_setting_string('connect_timeout', '10') or 10))
+                    ADDON.getSettingInt('connect_timeout') or 10)
     try:
-        return (client.get('UserViews', userId=client.user_id) or {}).get('Items', [])
+        # Channels and live TV are no libraries, and gathering them can take the server seconds
+        views = client.get('UserViews', userId=client.user_id, includeExternalContent=False)
     except (Unreachable, ApiError) as e:
         log(f'Select libraries: {e}', xbmc.LOGWARNING)
         return None
+    log(f'Select libraries: the server listed the libraries in {client.waited:.1f} s')
+    return (views or {}).get('Items', [])
 
 
 def select_libraries():
@@ -192,6 +195,8 @@ def select_libraries():
         f'{get_localized_string(label)}: {names.get(chosen[t], chosen[t])}'
         for t, label in CONTENT_TYPES if chosen[t]) or get_localized_string(30208))
     log(f'Select libraries: {chosen}')
+    # The settings dialog this was started from shows the values it had before
+    ADDON.openSettings()
 
 
 if __name__ == '__main__':
