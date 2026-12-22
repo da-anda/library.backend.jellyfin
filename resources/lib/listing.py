@@ -15,6 +15,18 @@ JELLYFIN_TYPES = {'movie': 'Movie', 'tvshow': 'Series', 'season': 'Season', 'epi
 KODI_TYPES = {v: k for k, v in JELLYFIN_TYPES.items()}
 MUSIC_TYPES = ('artist', 'album', 'song')
 PLAYABLE = ('movie', 'episode', 'musicvideo', 'song')
+# The content type Kodi's media types belong to; the settings turn content types on and off and
+# may narrow each to one library
+CONTENT_OF = {'movie': 'movies', 'set': 'movies', 'tvshow': 'tvshows', 'season': 'tvshows',
+              'episode': 'tvshows', 'musicvideo': 'musicvideos', 'artist': 'music',
+              'album': 'music', 'song': 'music'}
+
+
+def content_of(kind, of=''):
+    """The content type of a listing of a kind of items or values of a media type."""
+    return CONTENT_OF.get(kind) or CONTENT_OF.get(of)
+
+
 # The types the server keeps disc stubs (.disc files) of, as placeholders
 STUB_TYPES = ('movie', 'episode', 'musicvideo')
 
@@ -523,10 +535,17 @@ class Lister:
     """Lists a request's items from the server. Remembers the type of every item it gave, so a
     removed item can be named to Kodi by its type."""
 
-    def __init__(self, client, hide_stubs=False):
+    def __init__(self, client, hide_stubs=False, libraries=None):
         self.client = client
         self.hide_stubs = hide_stubs
+        # The one library a content type is shown of, by content type; any not named shows all
+        self.libraries = libraries or {}
         self.types = {}
+
+    def _library(self, kind, of=''):
+        """The parentId narrowing a listing to the library chosen for its content type."""
+        library = self.libraries.get(content_of(kind, of))
+        return {'parentId': library} if library else {}
 
     def _remember(self, entries):
         for entry in entries:
@@ -608,6 +627,8 @@ class Lister:
         params['collapseBoxSetItems'] = False
         if self.hide_stubs and kind in STUB_TYPES:
             params['isPlaceHolder'] = False
+        # A parent of the listing, narrowed to below, takes the place of the library
+        params.update(self._library(kind))
         if parent:
             self._narrow(params, parent, kind, request.isRecursive())
         if query.roles is not None and kind != 'artist':
@@ -642,6 +663,7 @@ class Lister:
         params.update(sort_of(method, descending, 'artist'))
         params.update(page)
         params.update(enableUserData=False, enableImageTypes=ARTIST_IMAGES, imageTypeLimit=1)
+        params.update(self._library('artist'))
         entries = self._artists(params, {role} if role else query.roles)
         self._remember(entries)
         return [_artist_item(e) for e in entries]
@@ -764,10 +786,12 @@ class Lister:
         params = {'userId': self.client.user_id, 'includeItemTypes': item_type,
                   'recursive': True, 'sortBy': 'Random' if method == 'random' else 'SortName',
                   'sortOrder': 'Descending' if descending else 'Ascending'}
+        library = self._library(kind, of)
+        params.update(library)
         if kind == 'tag':
             # Tags have no listing of their own; the filters of the items name them
             result = self.client.get('Items/Filters', userId=self.client.user_id,
-                                     includeItemTypes=item_type) or {}
+                                     includeItemTypes=item_type, **library) or {}
             tags = sorted(result.get('Tags') or [], key=str.lower, reverse=descending)
             end = page['startIndex'] + page['limit'] if 'limit' in page else None
             return [_value_item(t, t) for t in tags[page['startIndex']:end]]
@@ -847,7 +871,8 @@ class Lister:
             raise Unsupported(f'ids of {kind}')
         params = {'fields': fields_for(details), 'enableUserData': True, 'imageTypeLimit': 1}
         stubs = {'isPlaceHolder': False} if self.hide_stubs and kind in STUB_TYPES else {}
-        entries, _ = self.client.items(ids=','.join(ids), **params, **stubs)
+        library = self._library(kind)
+        entries, _ = self.client.items(ids=','.join(ids), **params, **stubs, **library)
         # The server's listing leaves out the alternate versions of a movie, which are items of
         # their own; asked for alone, it gives them
         listed = {e.get('Id') for e in entries}
@@ -856,11 +881,20 @@ class Lister:
                 entry = self.client.item(item_id, **params)
             except ApiError:
                 entry = None
-            if entry and not (stubs and entry.get('IsPlaceHolder')):
+            if entry and not (stubs and entry.get('IsPlaceHolder')) and \
+                    (not library or self._in_library(item_id, library['parentId'])):
                 entries.append(entry)
         self._remember(entries)
         return [i for i in (to_item(e, kind, details) for e in entries
                             if KODI_TYPES.get(e.get('Type')) == kind) if i]
+
+    def _in_library(self, item_id, library):
+        """Whether an item is in a library, which is one of its ancestors."""
+        try:
+            ancestors = self.client.get(f'Items/{item_id}/Ancestors', userId=self.client.user_id)
+        except ApiError:
+            return False
+        return any(a.get('Id') == library for a in ancestors or [])
 
     def item_of(self, kind, item_id, details=()):
         """The item of a type with an id; None if the server doesn't have it."""

@@ -100,6 +100,64 @@
                     <default>true</default>
                     <control type="toggle"/>
                 </setting>
+                <setting help="30103" id="select_libraries_action" label="30102" type="action">
+                    <level>0</level>
+                    <default></default>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="button" format="action">
+                        <close>true</close>
+                    </control>
+                    <data>RunScript(library.backend.jellyfin,select_libraries)</data>
+                </setting>
+                <setting help="" id="libraries_shown" label="30020" type="string">
+                    <level>0</level>
+                    <default></default>
+                    <enable>false</enable>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string">
+                        <heading>30020</heading>
+                    </control>
+                </setting>
+                <setting help="" id="library_movies" type="string">
+                    <level>0</level>
+                    <default></default>
+                    <visible>false</visible>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string"/>
+                </setting>
+                <setting help="" id="library_tvshows" type="string">
+                    <level>0</level>
+                    <default></default>
+                    <visible>false</visible>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string"/>
+                </setting>
+                <setting help="" id="library_musicvideos" type="string">
+                    <level>0</level>
+                    <default></default>
+                    <visible>false</visible>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string"/>
+                </setting>
+                <setting help="" id="library_music" type="string">
+                    <level>0</level>
+                    <default></default>
+                    <visible>false</visible>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string"/>
+                </setting>
             </group>
         </category>
         <category help="" id="advanced" label="30040">

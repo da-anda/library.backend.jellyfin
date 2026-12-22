@@ -84,6 +84,10 @@ msgctxt "#30016"
 msgid "Movies, episodes and music videos the server knows from .disc stub files of physical discs aren't listed: they can't be played from the server."
 msgstr ""
 
+msgctxt "#30020"
+msgid "Libraries shown"
+msgstr ""
+
 msgctxt "#30040"
 msgid "Advanced"
 msgstr ""
@@ -100,12 +104,32 @@ msgctxt "#30043"
 msgid "User ID"
 msgstr ""
 
+msgctxt "#30102"
+msgid "Select libraries"
+msgstr ""
+
+msgctxt "#30103"
+msgid "For each content type, show all of the server's libraries or only one of them."
+msgstr ""
+
 msgctxt "#30104"
 msgid "Test Connection"
 msgstr ""
 
 msgctxt "#30202"
 msgid "Could not connect to server"
+msgstr ""
+
+msgctxt "#30205"
+msgid "No libraries found on Jellyfin server"
+msgstr ""
+
+msgctxt "#30206"
+msgid "{0}: library to show"
+msgstr ""
+
+msgctxt "#30208"
+msgid "All libraries"
 msgstr ""
 
 msgctxt "#30209"
