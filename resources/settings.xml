@@ -95,6 +95,11 @@
                     <default>true</default>
                     <control type="toggle"/>
                 </setting>
+                <setting help="30016" id="hide_disc_stubs" label="30015" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle"/>
+                </setting>
             </group>
         </category>
         <category help="" id="advanced" label="30040">

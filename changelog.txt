@@ -1,3 +1,6 @@
+2.14.0
+- Disc stubs (.disc files of physical discs) are left out by default: movies, episodes and music videos the server marks as placeholders aren't listed or found by id, as they can't be played from the server. A setting under Content shows them again. Genres, years and people the server lists can't be narrowed the same way, so a value only stubs have still shows and leads to an empty listing
+
 2.13.0
 - Extras: a movie's or show's local trailers and special features (behind the scenes, deleted scenes, interviews, …) are listed as its extras, trailers first, in the server's order; audio extras play as audio. Kodi offers them for items the server counts extras of
 - The server keeps no links between items, so it gives no related items

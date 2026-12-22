@@ -66,7 +66,8 @@ def read_settings():
             'timeout': addon.getSettingInt('connect_timeout') or 10,
             'device_id': device_id, 'token': addon.getSetting('access_token'),
             'user_id': addon.getSetting('user_id'),
-            'content': {t for t in CONTENT_TYPES if addon.getSettingBool(f'content_{t}')}}
+            'content': {t for t in CONTENT_TYPES if addon.getSettingBool(f'content_{t}')},
+            'hide_stubs': addon.getSettingBool('hide_disc_stubs')}
 
 
 def instance_of(settings):
@@ -95,7 +96,7 @@ class Backend(kodilibrary.Backend):
         s = self.settings
         self.client = Client(s['server'], s['device_id'], s['token'], s['user_id'],
                              s['verify_ssl'], s['timeout'])
-        self.lister = Lister(self.client)
+        self.lister = Lister(self.client, s['hide_stubs'])
 
     # Connection
 
@@ -555,11 +556,16 @@ class Settings(xbmc.Monitor):
         before = (instance_of(self.backend.settings), self.backend.settings['server'],
                   self.backend.settings['username'], self.backend.settings['password'])
         content = self.backend.settings['content']
+        hide_stubs = self.backend.settings['hide_stubs']
         self.backend.configure()
         settings = self.backend.settings
         if before[1:] == (settings['server'], settings['username'], settings['password']):
-            # A content type turned on or off: Kodi learns again what there is of it
-            for content_type in sorted(content ^ settings['content']):
+            # A content type turned on or off, or disc stubs shown or hidden: Kodi learns again what
+            # there is of it
+            changed = content ^ settings['content']
+            if hide_stubs != settings['hide_stubs']:
+                changed |= {'movies', 'tvshows', 'musicvideos'} & settings['content']
+            for content_type in sorted(changed):
                 self.backend.notifyContentChanged(content_type)
             return
         # Another server or user: sign in anew
