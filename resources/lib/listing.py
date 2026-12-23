@@ -79,6 +79,8 @@ OTHER_ART = {'Logo': 'clearlogo', 'Banner': 'banner', 'Thumb': 'landscape', 'Art
              'Disc': 'discart'}
 # The image types of music artists, as Kodi's artists have them; one image of each
 ARTIST_IMAGES = 'Primary,Backdrop,Logo,Banner,Thumb,Art'
+# The fields of an artist that _artist_item() reads
+ARTIST_FIELDS = 'Overview,SortName,Genres,ProviderIds'
 IMAGE_TYPES = {'poster': 'Primary', 'thumb': 'Primary', 'fanart': 'Backdrop',
                'clearlogo': 'Logo', 'banner': 'Banner', 'landscape': 'Thumb', 'clearart': 'Art',
                'discart': 'Disc'}
@@ -189,9 +191,23 @@ def _art(entry, kodi_type):
 
 
 def _artist_item(entry):
-    """A music artist as the person it is to Kodi (id marked "artist:"), with its art."""
+    """A music artist as the person it is to Kodi (id marked "artist:"), with its art and what the
+    music info dialog shows: biography, sort name, dates, genres, MusicBrainz id."""
     item = kodilibrary.Item(ARTIST_ID + entry['Id'], 'person')
-    item.setTitle(entry.get('Name', ''))
+    name = entry.get('Name', '')
+    item.setTitle(name)
+    if entry.get('SortName') and entry['SortName'] != name:
+        item.setSortTitle(entry['SortName'])
+    if entry.get('Overview'):
+        item.setDescription(entry['Overview'])
+    # Born or formed, died or disbanded
+    if entry.get('PremiereDate'):
+        item.setBegan(entry['PremiereDate'][:10])
+    if entry.get('EndDate'):
+        item.setEnded(entry['EndDate'][:10])
+    if _external_ids(entry, 'artist'):
+        item.setExternalIds(_external_ids(entry, 'artist'))
+    _add_categories(item, entry, music=True)
     item.setArt(_art(entry, 'artist'))
     item.setCapabilities(PERSON_CAPABILITIES)
     return item
@@ -647,7 +663,8 @@ class Lister:
         params = dict(query.params)
         params.update(sort_of(method, descending, 'artist'))
         params.update(page)
-        params.update(enableUserData=False, enableImageTypes=ARTIST_IMAGES, imageTypeLimit=1)
+        params.update(enableUserData=False, enableImageTypes=ARTIST_IMAGES, imageTypeLimit=1,
+                      fields=ARTIST_FIELDS)
         params.update(self._library('artist'))
         entries = self._artists(params, {role} if role else query.roles)
         self._remember(entries)
@@ -788,7 +805,8 @@ class Lister:
             if of != 'musicvideo':
                 raise Unsupported(f'artists of {of}')
             params = {k: v for k, v in params.items() if k != 'recursive'}
-            params.update(enableUserData=False, enableImageTypes=ARTIST_IMAGES, imageTypeLimit=1)
+            params.update(enableUserData=False, enableImageTypes=ARTIST_IMAGES, imageTypeLimit=1,
+                          fields=ARTIST_FIELDS)
             result = self.client.get('Artists', **params) or {}
             return [_artist_item(a) for a in result.get('Items', [])]
         # The server counts a value's items of each type, in any role: exact only without one
