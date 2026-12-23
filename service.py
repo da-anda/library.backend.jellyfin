@@ -282,7 +282,7 @@ class Backend(kodilibrary.Backend):
         if changes.hasResumePoint():
             user_data['PlaybackPositionTicks'] = int(changes.getResumePosition() * TICKS)
         if user_data:
-            aspects.append('playstate')
+            aspects.append('progress')
         if changes.hasUserRating():
             user_data['Rating'] = changes.getUserRating()
             aspects.append('userrating')
@@ -392,7 +392,7 @@ class Announcements:
                     keep_alive = max(int(data) // 2, 5)
                 elif kind == 'UserDataChanged' and data:
                     ids = [d.get('ItemId') for d in data.get('UserDataList') or []]
-                    self.report(backend, 'changed', ids, ['playstate', 'userrating'])
+                    self.report(backend, 'changed', ids, ['progress', 'userrating'])
                 elif kind == 'LibraryChanged' and data:
                     self.report(backend, 'added', data.get('ItemsAdded') or [])
                     self.report(backend, 'changed', data.get('ItemsUpdated') or [])
