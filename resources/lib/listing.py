@@ -144,8 +144,12 @@ def image_path(item_id, image_type, tag, index=None):
 
 
 def _date(value):
-    """Jellyfin's ISO date and time as Kodi's "YYYY-MM-DD HH:MM:SS"."""
-    return value[:19].replace('T', ' ') if value else ''
+    """A date and time the server recorded (added, last played) as Kodi's "YYYY-MM-DD HH:MM:SS";
+    empty for none. The server fills in one it doesn't know with a placeholder such as
+    0001-01-01 or 1601-01-01, which is none."""
+    if not value or value[:4] < '1970':
+        return ''
+    return value[:19].replace('T', ' ')
 
 
 def _art(entry, kodi_type):
@@ -326,7 +330,7 @@ def _video_item(entry, kodi_type, details):
     runtime = int((entry.get('RunTimeTicks') or 0) / TICKS)
     if runtime:
         item.setDuration(runtime)
-    if entry.get('DateCreated'):
+    if _date(entry.get('DateCreated')):
         item.setAdded(_date(entry['DateCreated']))
 
     if kodi_type == 'season':
@@ -399,7 +403,7 @@ def _music_item(entry, kodi_type, details):
     _add_categories(item, entry, music=True)
     if _began(entry):
         item.setBegan(_began(entry))
-    if entry.get('DateCreated'):
+    if _date(entry.get('DateCreated')):
         item.setAdded(_date(entry['DateCreated']))
     runtime = int((entry.get('RunTimeTicks') or 0) / TICKS)
     if runtime:

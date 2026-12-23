@@ -1,3 +1,6 @@
+2.16.2
+- A listing no longer fails on an item whose date added the server doesn't know (a placeholder such as 1601-01-01)
+
 2.16.1
 - Movie sets and people are listed again when a library is chosen for movies: neither is kept below a library
 
