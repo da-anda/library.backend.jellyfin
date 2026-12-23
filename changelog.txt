@@ -1,3 +1,6 @@
+2.16.1
+- Movie sets and people are listed again when a library is chosen for movies: neither is kept below a library
+
 2.16.0
 - Answers in Kodi's record model (kodilibrary.Item in model terms): title, description, dates, ratings, progress, people as credits with their ids, holders (an episode's season and show with its numbers, a season's show, a song's album with track and disc), the metadata of the movie, TV show and music video types, links (variants, extras, a show's seasons and episodes) and extras answered with their related type
 - The official rating is a content rating of every video item; taglines are kept for movies and TV shows

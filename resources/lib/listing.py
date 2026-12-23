@@ -519,6 +519,10 @@ class Lister:
 
     def _library(self, kind, of=''):
         """The parentId narrowing a listing to the library chosen for its content type."""
+        # Box sets are kept in the server's collections folder and people in none, so neither is
+        # below the chosen library, which would leave them out
+        if kind in ('set', 'person'):
+            return {}
         library = self.libraries.get(content_of(kind, of))
         return {'parentId': library} if library else {}
 
