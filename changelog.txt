@@ -1,3 +1,6 @@
+2.18.0
+- Reads the details Kodi asks for by their new names (people, tags), as Kodi names them after its library model now
+
 2.17.0
 - Declares the capability progress instead of playstate, as Kodi now names it
 

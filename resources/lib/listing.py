@@ -68,7 +68,7 @@ COUNT_FIELDS = {'movie': 'MovieCount', 'tvshow': 'SeriesCount', 'episode': 'Epis
 FIELDS = ['Overview', 'Genres', 'Studios', 'ProviderIds', 'DateCreated', 'SortName',
           'OriginalTitle', 'Taglines', 'ProductionLocations', 'RecursiveItemCount', 'ChildCount',
           'MediaSourceCount', 'LocalTrailerCount', 'SpecialFeatureCount']
-DETAIL_FIELDS = {'tag': 'Tags', 'streamdetails': 'MediaStreams', 'cast': 'People',
+DETAIL_FIELDS = {'tags': 'Tags', 'streamdetails': 'MediaStreams', 'people': 'People',
                  'variants': 'MediaSources'}
 
 # Kodi's art types and Jellyfin's image types; the primary image is a poster or a thumb
@@ -334,7 +334,7 @@ def _video_item(entry, kodi_type, details):
         if entry.get('Status'):
             item.getTvShow().setStatus(entry['Status'])
     _add_categories(item, entry)
-    if 'tag' in details:
+    if 'tags' in details:
         item.setTags(entry.get('Tags') or [])
     if _began(entry):
         item.setBegan(_began(entry))
@@ -371,7 +371,7 @@ def _video_item(entry, kodi_type, details):
     for role in ('director', 'writer'):
         for person in (p for p in people if p.get('Type') == ROLES[role]):
             item.addPerson(kodilibrary.PersonLink(person['Id'], person['Name'], role))
-    if 'cast' in details:
+    if 'people' in details:
         for order, person in enumerate(p for p in people if p.get('Type') == 'Actor'):
             actor = kodilibrary.PersonLink(person['Id'], person['Name'], 'actor')
             actor.setCharacter(person.get('Role') or '')
