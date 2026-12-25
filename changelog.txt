@@ -1,3 +1,6 @@
+2.19.0
+- The people of an item and the items of a person come with the person's credit: the role, the character an actor plays and the order; someone in several roles is listed once for each
+
 2.18.0
 - Reads the details Kodi asks for by their new names (people, tags), as Kodi names them after its library model now
 

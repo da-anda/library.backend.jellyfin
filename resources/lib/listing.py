@@ -1,5 +1,6 @@
 """Answers Kodi's listing and item requests from a Jellyfin server."""
 import time
+from collections import namedtuple
 
 import kodilibrary
 import xbmc
@@ -52,6 +53,10 @@ VALUE_PARAMS = {'genre': 'genres', 'tag': 'tags', 'studio': 'studios', 'year': '
 CATEGORY_PARAMS = {'genre': 'genreIds', 'studio': 'studioIds'}
 # Kodi's roles of people and Jellyfin's person types
 ROLES = {'actor': 'Actor', 'director': 'Director', 'writer': 'Writer'}
+ROLE_OF_TYPE = {person_type: role for role, person_type in ROLES.items()}
+
+# A node of a listing between people and items, with the person's link to the item
+Credited = namedtuple('Credited', 'item role label position')
 # Music video artists are artists, not people; their ids are marked so a listing narrowed by one
 # asks for its artist
 ARTIST_ID = 'artist:'
@@ -564,6 +569,8 @@ class Lister:
         for item in items:
             if isinstance(item, kodilibrary.Category):
                 request.addCategory(item)
+            elif isinstance(item, Credited):
+                request.addCredited(item.item, item.role, item.label, item.position)
             elif isinstance(item, tuple):
                 request.addRelated(*item)
             else:
@@ -632,6 +639,10 @@ class Lister:
         params.update(self._library(kind))
         if parent:
             self._narrow(params, parent, kind, request.isRecursive())
+            # A person's items come with the person's link to each of them
+            if parent.getType() == 'person' and not parent.getId().startswith(ARTIST_ID):
+                params['fields'] += ',People'
+
         if query.roles is not None and kind != 'artist':
             raise Unsupported(f'roles of {kind}s')
         if kind == 'artist':
@@ -649,6 +660,8 @@ class Lister:
             entries = [e for e in entries
                        if _date((e.get('UserData') or {}).get('LastPlayedDate')) > after]
         self._remember(entries)
+        if parent and parent.getType() == 'person':
+            return self._credits_of(parent, entries, details)
         return [i for i in (to_item(e, details=details) for e in entries) if i]
 
     def _music_people(self, kind, role, parent, query, method, descending, page):
@@ -680,29 +693,60 @@ class Lister:
             if role not in ('', 'albumartist', 'artist'):
                 raise Unsupported(f'people of music as {role}')
             entry = self.client.item(parent.getId(), enableUserData=False) or {}
-            fields = {'albumartist': ['AlbumArtists'], 'artist': ['ArtistItems']}.get(
-                role, ['AlbumArtists', 'ArtistItems'])
-            people = {}
-            for field in fields:
-                for artist in entry.get(field) or []:
-                    people.setdefault(artist['Id'], artist)
-            items = [_value_item(ARTIST_ID + i, a.get('Name', ''), None, 'person')
-                     for i, a in people.items()]
+            fields = {'albumartist': [('albumartist', 'AlbumArtists')],
+                      'artist': [('artist', 'ArtistItems')]}.get(
+                role, [('albumartist', 'AlbumArtists'), ('artist', 'ArtistItems')])
+            items = [Credited(_value_item(ARTIST_ID + a['Id'], a.get('Name', ''), None, 'person'),
+                              credit, '', order)
+                     for credit, field in fields
+                     for order, a in enumerate(entry.get(field) or [])]
         else:
             if role and role not in ROLES:
                 raise Unsupported(f'people of an item as {role}')
             entry = self.client.item(parent.getId(), fields='People', enableUserData=False) or {}
-            # Someone credited in several roles is listed once
-            people = {}
+            # Once per role someone is credited in, in the order of the role
+            items = []
+            orders = {}
             for person in entry.get('People') or []:
-                if not role or person.get('Type') == ROLES[role]:
-                    people.setdefault(person['Id'], person)
-            items = [_value_item(i, p.get('Name', ''),
-                                 {'Id': i, 'ImageTags': {'Primary': p['PrimaryImageTag']}}
-                                 if p.get('PrimaryImageTag') else None, 'person')
-                     for i, p in people.items()]
+                credit = ROLE_OF_TYPE.get(person.get('Type'))
+                if not credit or (role and credit != role):
+                    continue
+                order = orders.get(credit, 0)
+                orders[credit] = order + 1
+                art = ({'Id': person['Id'], 'ImageTags': {'Primary': person['PrimaryImageTag']}}
+                       if person.get('PrimaryImageTag') else None)
+                items.append(Credited(_value_item(person['Id'], person.get('Name', ''), art,
+                                                  'person'),
+                                      credit, person.get('Role') or '' if credit == 'actor' else '',
+                                      order))
         end = page['startIndex'] + page['limit'] if 'limit' in page else None
         return items[page['startIndex']:end]
+
+    def _credits_of(self, person, entries, details):
+        """A person's items, each once per role the person has on it, with the character an actor
+        plays and the order of the role; an artist's albums and songs in the role asked for."""
+        role, person_id = person.getRole(), person.getId()
+        credited = []
+        for entry in entries:
+            if person_id.startswith(ARTIST_ID):
+                item = to_item(entry, details=details)
+                if item:
+                    credited.append(Credited(item, role or 'artist', '', -1))
+                continue
+            orders = {}
+            for linked in entry.get('People') or []:
+                credit = ROLE_OF_TYPE.get(linked.get('Type'))
+                if not credit:
+                    continue
+                order = orders.get(credit, 0)
+                orders[credit] = order + 1
+                item = (to_item(entry, details=details)
+                        if linked.get('Id') == person_id and (not role or credit == role) else None)
+                if item:
+                    credited.append(Credited(item, credit,
+                                             linked.get('Role') or '' if credit == 'actor' else '',
+                                             order))
+        return credited
 
     def _artists(self, params, roles):
         """The music artists in roles: album artists alone, or the artists of songs and albums for
