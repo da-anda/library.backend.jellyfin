@@ -362,6 +362,29 @@ documented mechanism.
   `GET /Items/Filters`.
 - Countries: no server-side filter or list endpoint — unsupported.
 
+### Versions — Kodi "variants"
+
+The versions of a movie are its media sources (`MediaSources`,
+`MediaSourceCount`). Grouping items into versions of one, from
+`Jellyfin.Api/Controllers/VideosController.cs` (master, checked 2026-12-26):
+
+- Merge: `POST /Videos/MergeVersions?ids=<id>,<id>,…` (at least two).
+- Split: `DELETE /Videos/{itemId}/AlternateSources` splits the whole group
+  (given any member, it switches to the primary item); there is no call that
+  removes a single version. Removing one means splitting and merging the
+  rest again.
+- Both require an admin user (`Policies.RequiresElevation`).
+- The default version can't be chosen. On merge, Jellyfin makes one item the
+  primary: the first (by id) that already has several sources and isn't a
+  version of another; otherwise plain video files before 3D and non-file
+  types, then the widest default video stream. Splitting and merging again
+  gives the same choice.
+
+So the add-on can offer `managevariants` only when logged in as an admin,
+and never `setdefaultvariant`. Seen by the user: after merging, a disc stub
+became the primary of many movies, so playback failed until another version
+was chosen; the add-on leaves stubs out (`isPlaceHolder=false`).
+
 ## 4. Search — `GET /Search/Hints`
 
 Returns `SearchHintResult` = `{ SearchHints: SearchHint[], TotalRecordCount }`.
