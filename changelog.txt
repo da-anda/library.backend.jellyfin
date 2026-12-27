@@ -1,3 +1,7 @@
+2.19.1
+- Alternate versions of a movie show their stream details when Kodi lists every version as its own entry: they were left out when a library was chosen
+- An alternate version shows its own poster and fanart, guessed from its id
+
 2.19.0
 - The people of an item and the items of a person come with the person's credit: the role, the character an actor plays and the order; someone in several roles is listed once for each
 

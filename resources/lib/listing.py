@@ -479,6 +479,11 @@ def _variant_item(entry, source, kodi_type, details, default):
     if labels:
         variant.setLabels(labels)
     variant.setDefaultVariant(default)
+    # An alternate version can have a poster and fanart of its own. Media sources don't say whether
+    # it has, so the addresses are guessed rather than asked for with an extra request per version.
+    if source.get('Id') and source['Id'] != entry['Id']:
+        variant.setArt({PRIMARY_ART.get(kodi_type, 'thumb'): f"Items/{source['Id']}/Images/Primary",
+                        'fanart': f"Items/{source['Id']}/Images/Backdrop/0"})
     runtime = int((source.get('RunTimeTicks') or 0) / TICKS)
     if runtime:
         variant.setDuration(runtime)
@@ -541,6 +546,8 @@ class Lister:
         # The one library a content type is shown of, by content type; any not named shows all
         self.libraries = libraries or {}
         self.types = {}
+        # The movie of each alternate version seen, by the version's id
+        self.versions = {}
 
     def _library(self, kind, of=''):
         """The parentId narrowing a listing to the library chosen for its content type."""
@@ -556,6 +563,10 @@ class Lister:
             kodi_type = KODI_TYPES.get(entry.get('Type'))
             if kodi_type:
                 self.types[entry['Id']] = kodi_type
+            # The alternate versions of a movie, which are items of their own on the server
+            for source in entry.get('MediaSources') or []:
+                if source.get('Id') and source['Id'] != entry['Id']:
+                    self.versions[source['Id']] = entry['Id']
 
     def answer(self, request):
         """Adds the request's items to it, or refuses it. Returns a short description for the
@@ -927,8 +938,11 @@ class Lister:
                 entry = self.client.item(item_id, **params)
             except ApiError:
                 entry = None
+            # An alternate version of a movie already listed is in the library with it; the
+            # server may not count the library among its ancestors
             if entry and not (stubs and entry.get('IsPlaceHolder')) and \
-                    (not library or self._in_library(item_id, library['parentId'])):
+                    (not library or item_id in self.versions or
+                     self._in_library(item_id, library['parentId'])):
                 entries.append(entry)
         self._remember(entries)
         return [i for i in (to_item(e, kind, details) for e in entries
