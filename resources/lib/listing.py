@@ -945,8 +945,18 @@ class Lister:
                      self._in_library(item_id, library['parentId'])):
                 entries.append(entry)
         self._remember(entries)
-        return [i for i in (to_item(e, kind, details) for e in entries
-                            if KODI_TYPES.get(e.get('Type')) == kind) if i]
+        items = []
+        for entry in entries:
+            item = to_item(entry, kind, details) if KODI_TYPES.get(entry.get('Type')) == kind \
+                else None
+            if not item:
+                continue
+            # An alternate version names its movie, whose other versions Kodi then offers
+            movie = entry.get('PrimaryVersionId') or self.versions.get(entry['Id'])
+            if movie and movie != entry['Id']:
+                item.setVariantOf(movie)
+            items.append(item)
+        return items
 
     def _in_library(self, item_id, library):
         """Whether an item is in a library, which is one of its ancestors."""

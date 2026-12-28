@@ -1,3 +1,6 @@
+2.20.0
+- An alternate version asked for by its id names its movie, so Kodi offers the movie's other versions for it
+
 2.19.2
 - A variant is known by its own path, items/<type>/<variant id>, when Kodi reports what it plays
 
