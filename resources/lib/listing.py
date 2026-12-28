@@ -278,16 +278,24 @@ def _audio_codec(stream):
     return AUDIO_PROFILES.get(codec, {}).get(stream.get('Profile') or '', codec)
 
 
+# The server's 3D formats and Kodi's stereo modes, which don't tell half from full resolution
+STEREO_MODES = {'HalfSideBySide': 'left_right', 'FullSideBySide': 'left_right',
+                'HalfTopAndBottom': 'top_bottom', 'FullTopAndBottom': 'top_bottom',
+                'MVC': 'block_lr'}
+
+
 def _add_streams(item, entry):
+    """The streams of an item or of one of its media sources, which has a 3D format of its own."""
     duration = int((entry.get('RunTimeTicks') or 0) / TICKS)
+    stereo_mode = STEREO_MODES.get(entry.get('Video3DFormat') or '', '')
     for stream in entry.get('MediaStreams') or []:
         kind = stream.get('Type')
         if kind == 'Video':
             width, height = stream.get('Width') or 0, stream.get('Height') or 0
             aspect = width / height if height else 0.0
             item.addVideoStream(xbmc.VideoStreamDetail(
-                width, height, aspect, duration, (stream.get('Codec') or '').lower(), '',
-                stream.get('Language') or '', *_hdr(stream)))
+                width, height, aspect, duration, (stream.get('Codec') or '').lower(),
+                stereo_mode, stream.get('Language') or '', *_hdr(stream)))
         elif kind == 'Audio':
             item.addAudioStream(xbmc.AudioStreamDetail(stream.get('Channels') or -1,
                                                       _audio_codec(stream),

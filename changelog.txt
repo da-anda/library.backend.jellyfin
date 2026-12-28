@@ -1,3 +1,6 @@
+2.21.0
+- Stereoscopic 3D movies show as 3D: the server's 3D format (side by side, top and bottom, MVC) is given as the stereo mode of their video streams, for each version its own
+
 2.20.2
 - Versions of a movie no longer disappear: an alternate version asked for on its own lists its movie's sources too, which made the movie look like a version of it
 
