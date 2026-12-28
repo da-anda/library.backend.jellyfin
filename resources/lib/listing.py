@@ -437,8 +437,10 @@ def _music_item(entry, kodi_type, details):
     return item
 
 
-def to_item(entry, kodi_type=None, details=()):
-    """The item of a Jellyfin item; None for a type Kodi doesn't know."""
+def to_item(entry, kodi_type=None, details=(), variant_of=None):
+    """The item of a Jellyfin item; None for a type Kodi doesn't know. An alternate version names
+    its movie (variant_of) instead of having variants: asked for on its own, the server lists the
+    movie's sources with it."""
     kodi_type = kodi_type or KODI_TYPES.get(entry.get('Type'))
     if not kodi_type:
         return None
@@ -456,7 +458,9 @@ def to_item(entry, kodi_type=None, details=()):
         item.setHasLinks('extra')
     if kodi_type in PLAYABLE:
         item.setSource(_source(entry))
-        if (entry.get('MediaSourceCount') or 0) > 1:
+        if variant_of:
+            item.setVariantOf(variant_of)
+        elif (entry.get('MediaSourceCount') or 0) > 1:
             item.setHasLinks('variant')
             sources = entry.get('MediaSources') or []
             if 'variants' in details and sources:
@@ -564,7 +568,11 @@ class Lister:
             kodi_type = KODI_TYPES.get(entry.get('Type'))
             if kodi_type:
                 self.types[entry['Id']] = kodi_type
-            # The alternate versions of a movie, which are items of their own on the server
+            # The alternate versions of a movie, which are items of their own on the server. An
+            # alternate version asked for on its own lists the movie's sources too, which don't make
+            # the movie its alternate
+            if entry['Id'] in self.versions or entry.get('PrimaryVersionId'):
+                continue
             for source in entry.get('MediaSources') or []:
                 if source.get('Id') and source['Id'] != entry['Id']:
                     self.versions[source['Id']] = entry['Id']
@@ -948,15 +956,13 @@ class Lister:
         self._remember(entries)
         items = []
         for entry in entries:
-            item = to_item(entry, kind, details) if KODI_TYPES.get(entry.get('Type')) == kind \
-                else None
-            if not item:
+            if KODI_TYPES.get(entry.get('Type')) != kind:
                 continue
             # An alternate version names its movie, whose other versions Kodi then offers
             movie = entry.get('PrimaryVersionId') or self.versions.get(entry['Id'])
-            if movie and movie != entry['Id']:
-                item.setVariantOf(movie)
-            items.append(item)
+            item = to_item(entry, kind, details, movie if movie != entry['Id'] else None)
+            if item:
+                items.append(item)
         return items
 
     def _in_library(self, item_id, library):

@@ -1,3 +1,6 @@
+2.20.2
+- Versions of a movie no longer disappear: an alternate version asked for on its own lists its movie's sources too, which made the movie look like a version of it
+
 2.20.1
 - A movie or episode only started shows as unwatched: the server counts a play when playback starts, so its play count was shown as watched
 
