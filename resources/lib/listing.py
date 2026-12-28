@@ -468,6 +468,9 @@ def to_item(entry, kodi_type=None, details=(), variant_of=None):
         item.setSource(_source(entry))
         if variant_of:
             item.setVariantOf(variant_of)
+            # Streams tell versions apart; asked for on its own, the server gives them anyway
+            if 'streamdetails' not in details:
+                _add_streams(item, entry)
         elif (entry.get('MediaSourceCount') or 0) > 1:
             item.setHasLinks('variant')
             sources = entry.get('MediaSources') or []
@@ -500,8 +503,8 @@ def _variant_item(entry, source, kodi_type, details, default):
     runtime = int((source.get('RunTimeTicks') or 0) / TICKS)
     if runtime:
         variant.setDuration(runtime)
-    if 'streamdetails' in details:
-        _add_streams(variant, source)
+    # Streams tell versions apart, and their media source carries them anyway
+    _add_streams(variant, source)
     if default:
         # The server gives the play state of the item, which plays its default version
         _progress(variant, entry.get('UserData') or {},

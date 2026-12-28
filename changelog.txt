@@ -1,3 +1,6 @@
+2.21.1
+- Versions of a movie always come with their stream details, which tell them apart: their media source carries them anyway, so a version listed again after playback keeps them
+
 2.21.0
 - Stereoscopic 3D movies show as 3D: the server's 3D format (side by side, top and bottom, MVC) is given as the stereo mode of their video streams, for each version its own
 
