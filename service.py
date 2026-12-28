@@ -254,14 +254,12 @@ class Backend(kodilibrary.Backend):
             if given:
                 return given, 'DirectPlay'
             # A file Kodi reaches by path substitution is known by the item's path:
-            # media://backends/<provider>/<instance>/items/<type>/<id>[/variant/<variant id>]
+            # media://backends/<provider>/<instance>/items/<type>/<id>
             parts = [urllib.parse.unquote(p) for p in item_path.split('?', 1)[0].split('/')]
             if parts[:6] != ['media:', '', 'backends', ADDON_ID, instance_of(self.settings),
                              'items'] or len(parts) < 8:
                 return None
-            item_id = parts[9] if len(parts) > 9 and parts[8] == 'variant' and parts[9] \
-                else parts[7]
-            given = self.sources.get(item_id)
+            given = self.sources.get(parts[7])
             return (given, 'DirectStream' if stream else 'DirectPlay') if given else None
 
     def describeAccess(self, request):

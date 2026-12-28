@@ -1,3 +1,6 @@
+2.19.2
+- A variant is known by its own path, items/<type>/<variant id>, when Kodi reports what it plays
+
 2.19.1
 - Alternate versions of a movie show their stream details when Kodi lists every version as its own entry: they were left out when a library was chosen
 - An alternate version shows its own poster and fanart, guessed from its id
