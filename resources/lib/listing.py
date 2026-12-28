@@ -311,9 +311,10 @@ def _began(entry):
 
 
 def _progress(item, user, runtime=0, resumes=True):
-    """The play state the server keeps for the user."""
+    """The play state the server keeps for the user. The server counts a play when playback starts,
+    so its play count is a finish count only once it marks the item played."""
     position = (user.get('PlaybackPositionTicks') or 0) / TICKS if resumes else 0
-    item.setProgress(user.get('PlayCount') or (1 if user.get('Played') else 0),
+    item.setProgress((user.get('PlayCount') or 1) if user.get('Played') else 0,
                      _date(user.get('LastPlayedDate')), position, runtime if position else 0)
 
 
