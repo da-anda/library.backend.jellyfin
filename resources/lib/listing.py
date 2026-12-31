@@ -398,7 +398,7 @@ def _video_item(entry, kodi_type, details):
         _add_streams(item, entry)
 
     user = entry.get('UserData') or {}
-    if kodi_type in ('tvshow', 'season'):
+    if kodi_type in ('tvshow', 'season', 'set'):
         total = entry.get('RecursiveItemCount') or 0
         unwatched = user.get('UnplayedItemCount', total) or 0
         item.setHasLinks('item', total, max(total - unwatched, 0))
