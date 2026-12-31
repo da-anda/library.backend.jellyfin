@@ -270,7 +270,7 @@ class Backend(kodilibrary.Backend):
 
     def update(self, reference, changes):
         item_id = server_id(reference.getId())
-        if reference.getType() in ('tvshow', 'season'):
+        if reference.getType() in ('tvshow', 'season', 'set'):
             self._mark(reference, item_id, changes)
             return
         aspects = []
@@ -318,9 +318,9 @@ class Backend(kodilibrary.Backend):
         self._stored(reference, aspects)
 
     def _mark(self, reference, item_id, changes):
-        """Marks a series or season played or unplayed as a whole (declared as holders in
-        addon.xml): the server marks every episode in it, clearing their positions, and announces
-        each episode."""
+        """Marks a series, season or box set played or unplayed as a whole (declared as holders in
+        addon.xml): the server marks every episode or movie in it, clearing their positions, and
+        announces each of them."""
         if not changes.hasPlayCount():
             raise RuntimeError(f'only marking a {reference.getType()} played or unplayed')
         if changes.getPlayCount() > 0:
