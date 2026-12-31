@@ -149,12 +149,14 @@ class Backend(kodilibrary.Backend):
         except ApiError as e:
             raise RuntimeError(f'the server refused: {e}') from e
 
-    def _stored(self, reference, aspects):
-        """Reports a change it stored, and keeps the server's announcement of it from being
+    def _stored(self, references, aspects):
+        """Reports changes it stored, and keeps the server's announcements of them from being
         reported again."""
         with self.lock:
-            self.own_writes[reference.getId()] = time.monotonic()
-        self.notifyChanged([reference], aspects)
+            now = time.monotonic()
+            for reference in references:
+                self.own_writes[reference.getId()] = now
+        self.notifyChanged(references, aspects)
 
     def own_write(self, item_id):
         with self.lock:
@@ -315,14 +317,19 @@ class Backend(kodilibrary.Backend):
             aspects.append('editdetails')
 
         log(f'update {reference.getType()}/{item_id}: {", ".join(aspects)}')
-        self._stored(reference, aspects)
+        self._stored([reference], aspects)
 
     def _mark(self, reference, item_id, changes):
         """Marks a series, season or box set played or unplayed as a whole (declared as holders in
         addon.xml): the server marks every episode or movie in it, clearing their positions, and
-        announces each of them."""
+        announces each of them. They are reported with the holder instead, so Kodi lists the
+        holder's listings again once rather than again for the announcement."""
         if not changes.hasPlayCount():
             raise RuntimeError(f'only marking a {reference.getType()} played or unplayed')
+        entries, _ = self._call(self.client.items, parentId=item_id, recursive=True,
+                                enableImages=False, enableUserData=False)
+        held = [kodilibrary.Reference(KODI_TYPES[e['Type']], e['Id']) for e in entries
+                if KODI_TYPES.get(e.get('Type')) in JELLYFIN_TYPES]
         if changes.getPlayCount() > 0:
             self._call(self.client.post, f'UserPlayedItems/{item_id}', userId=self.client.user_id,
                        datePlayed=changes.getLastPlayed() if changes.hasLastPlayed() else None)
@@ -331,7 +338,7 @@ class Backend(kodilibrary.Backend):
                        userId=self.client.user_id)
         log(f'update {reference.getType()}/{item_id}: '
             f'{"played" if changes.getPlayCount() > 0 else "unplayed"}')
-        self._stored(reference, ['progress'])
+        self._stored([reference] + held, ['progress'])
 
     def refresh(self, reference):
         self._call(self.client.post, f'Items/{server_id(reference.getId())}/Refresh',
