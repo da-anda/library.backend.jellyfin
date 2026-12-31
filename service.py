@@ -383,6 +383,8 @@ class Announcements:
                     log(f'can\'t listen to the server: {e}',
                         xbmc.LOGDEBUG if self.warned else xbmc.LOGWARNING)
                     self.warned = True
+                if self.monitor.abortRequested():
+                    break
                 backend.check()
             if self.monitor.waitForAbort(1 if self.restart.is_set() else CHECK_INTERVAL):
                 break
@@ -497,6 +499,14 @@ class Playback(xbmc.Player):
             except queue.Empty:
                 event = None
             self.handle(event)
+        # Kodi stops playback before its add-ons, so the server still learns that it ended
+        while True:
+            try:
+                self.handle(self.events.get_nowait())
+            except queue.Empty:
+                break
+        if self.playing:
+            self.stop()
 
     def handle(self, event):
         """Reports an event the callbacks queued; None checks whether progress is due."""
@@ -607,9 +617,14 @@ settings = Settings(backend)
 if kodilibrary.register(backend, instance_of(backend.settings)):
     log(f'serving {instance_of(backend.settings)}')
     settings.announcements = Announcements(backend, settings)
-    threading.Thread(target=settings.announcements.run, daemon=True).start()
+    listening = threading.Thread(target=settings.announcements.run, daemon=True)
+    listening.start()
     playback = Playback(backend, settings)
-    threading.Thread(target=playback.run, daemon=True).start()
+    reporting = threading.Thread(target=playback.run, daemon=True)
+    reporting.start()
     backend.serve()
+    # The server learns that Kodi is gone: the websocket closes, and playback is reported stopped
+    for thread in (listening, reporting):
+        thread.join(timeout=backend.settings['timeout'] + 2)
 else:
     log('could not register', xbmc.LOGERROR)
