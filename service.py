@@ -270,6 +270,9 @@ class Backend(kodilibrary.Backend):
 
     def update(self, reference, changes):
         item_id = server_id(reference.getId())
+        if reference.getType() in ('tvshow', 'season'):
+            self._mark(reference, item_id, changes)
+            return
         aspects = []
         user_data = {}
         if changes.hasPlayCount():
@@ -313,6 +316,22 @@ class Backend(kodilibrary.Backend):
 
         log(f'update {reference.getType()}/{item_id}: {", ".join(aspects)}')
         self._stored(reference, aspects)
+
+    def _mark(self, reference, item_id, changes):
+        """Marks a series or season played or unplayed as a whole (declared as holders in
+        addon.xml): the server marks every episode in it, clearing their positions, and announces
+        each episode."""
+        if not changes.hasPlayCount():
+            raise RuntimeError(f'only marking a {reference.getType()} played or unplayed')
+        if changes.getPlayCount() > 0:
+            self._call(self.client.post, f'UserPlayedItems/{item_id}', userId=self.client.user_id,
+                       datePlayed=changes.getLastPlayed() if changes.hasLastPlayed() else None)
+        else:
+            self._call(self.client.delete, f'UserPlayedItems/{item_id}',
+                       userId=self.client.user_id)
+        log(f'update {reference.getType()}/{item_id}: '
+            f'{"played" if changes.getPlayCount() > 0 else "unplayed"}')
+        self._stored(reference, ['progress'])
 
     def refresh(self, reference):
         self._call(self.client.post, f'Items/{server_id(reference.getId())}/Refresh',
