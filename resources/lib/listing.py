@@ -997,4 +997,23 @@ class Lister:
             items = self.items_of(kind, [item_id], details)
         except ApiError:
             return None
-        return items[0] if items else None
+        item = items[0] if items else None
+        if item and kind == 'movie':
+            self._add_sets(item, item_id)
+        return item
+
+    def _add_sets(self, item, movie_id):
+        """Names the box sets a movie is in as its holders. The server tells them per movie only, so
+        only for a movie asked for on its own, such as for its info."""
+        try:
+            entries = (self.client.get(f'Items/{movie_id}/Collections',
+                                       userId=self.client.user_id) or {}).get('Items', [])
+        except ApiError as e:
+            xbmc.log(f'[library.backend.jellyfin] box sets of movie/{movie_id}: {e}',
+                     xbmc.LOGDEBUG)
+            return
+        sets = [e for e in entries if e.get('Type') == 'BoxSet' and e.get('Id')]
+        xbmc.log(f'[library.backend.jellyfin] box sets of movie/{movie_id}: '
+                 f'{[e.get("Name") for e in sets]} of {len(entries)} collections', xbmc.LOGDEBUG)
+        for entry in sets:
+            item.addHolder('set', entry['Id'], entry.get('Name', ''))

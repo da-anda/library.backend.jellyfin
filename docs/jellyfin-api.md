@@ -349,10 +349,12 @@ The OpenAPI does **not** document a `setIds` filter on `GET /Items` nor
 `Set`/`SetId` properties on items — the folder approach above is the
 documented mechanism.
 
-> **Naming trap:** Jellyfin *collections* (curated user lists, items of kind
-> `Playlist` / `CollectionFolder`, endpoints `POST /Collections`,
-> `GET /Items/{itemId}/Collections`, `GET/POST /Playlists/{playlistId}/Items`)
-> are **not** Kodi sets. Out of scope for this backend.
+- The box sets a movie is in: `GET /Items/{itemId}/Collections` ("the
+  collections that include the specified item"; Jellyfin's UI calls box sets
+  collections). One request per movie, so only for a movie asked for on its own.
+
+> **Naming trap:** playlists (`Playlist`) and library folders
+> (`CollectionFolder`) are **not** Kodi sets.
 
 ### Tags, years, countries
 
